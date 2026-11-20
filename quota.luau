@@ -1,0 +1,335 @@
+local quota = {}
+
+type Row = {
+	provider: string,
+	account: number,
+	accountKey: string?,
+	accountEmail: string?,
+	label: string,
+	used: number?,
+	resetsAt: number?,
+	credits: number?,
+	creditExpiries: { number }?,
+	status: string?,
+}
+
+type Callback = (rows: { Row }?, reason: string?) -> ()
+
+type Account = {
+	provider: string,
+	email: string?,
+	emailKey: string?,
+	orgId: string?,
+	stableKey: string?,
+	status: string?,
+	report: any,
+}
+
+local function identifier(value: unknown): string?
+	if type(value) == "string" and #value <= 1024 and string.match(value, "^[^%s%c]+$") then
+		return value
+	end
+	return nil
+end
+
+local function emailIdentity(value: unknown): string?
+	if type(value) ~= "string" or #value > 254 then
+		return nil
+	end
+	local address, domain = string.match(value, "^ *([%w.!#$%%&'*+/=?^_`{|}~%-]+)@([%w.%-]+) *$")
+	if not address or not domain or #address > 64 or string.sub(address, 1, 1) == "."
+		or string.sub(address, -1) == "." or string.find(value, "..", 1, true)
+		or not string.find(domain, ".", 1, true)
+		or string.sub(domain, 1, 1) == "." or string.sub(domain, -1) == "."
+	then
+		return nil
+	end
+	for label in string.gmatch(domain, "[^.]+") do
+		if #label > 63 or string.sub(label, 1, 1) == "-" or string.sub(label, -1) == "-" then
+			return nil
+		end
+	end
+	return string.lower(address .. "@" .. domain)
+end
+
+local function addIdentity(counts: { [string]: number }, key: string?)
+	if key then
+		counts[key] = (counts[key] or 0) + 1
+	end
+end
+
+local function isDisabled(entry: any): boolean
+	return type(entry) == "table"
+		and (entry.disabled == true or entry.enabled == false or entry.status == "disabled"
+			or type(entry.disabledAtMs) == "number")
+end
+
+local function accountIdentity(report: any, status: string?): Account?
+	if type(report) ~= "table" then
+		return nil
+	end
+	-- Skip disabled accounts before reading identities or assigning display ordinals.
+	-- A quota denial (for example, allowed=false) is not a disabled credential.
+	if isDisabled(report) or isDisabled(report.metadata) then
+		return nil
+	end
+	local provider = report.provider
+	if provider ~= "anthropic" and provider ~= "openai-codex" then
+		return nil
+	end
+	local identity = if status then report else report.metadata
+	local email = if type(identity) == "table" then identity.email else nil
+	local accountId = if type(identity) == "table" then identifier(identity.accountId) else nil
+	local orgId = if type(identity) == "table" then identifier(identity.orgId) else nil
+	local normalized = emailIdentity(email)
+	local prefix = provider .. "\0"
+	local emailKey = if normalized then prefix .. "email\0" .. normalized else nil
+	local stableKey: string? = nil
+	if provider == "anthropic" and accountId then
+		-- A Claude account can hold several org-scoped subscriptions.
+		stableKey = prefix .. "account\0" .. accountId .. "\0" .. (orgId or "")
+	elseif provider == "openai-codex" then
+		local workspace = accountId or orgId
+		-- This ID identifies a ChatGPT workspace, not an individual seat.
+		if workspace and normalized then
+			stableKey = prefix .. "workspace\0" .. workspace .. "\0" .. normalized
+		end
+	end
+	-- Keep candidate identities local; only the selected digest leaves the host parser.
+	return {
+		provider = provider,
+		email = if type(email) == "string" and string.find(email, "%S") and not string.find(email, "%c")
+			then email else nil,
+		emailKey = emailKey,
+		orgId = orgId,
+		stableKey = stableKey,
+		status = status,
+		report = report,
+	}
+end
+
+local function finiteNumber(value: unknown): number?
+	if type(value) == "number" and math.abs(value) < math.huge then
+		return value
+	end
+	return nil
+end
+
+local function parseExpiry(value: unknown): number?
+	if type(value) ~= "string" then
+		return nil
+	end
+	local year, month, day, hour, minute, second, suffix =
+		string.match(value, "^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d)(.*)$")
+	if not year then
+		return nil
+	end
+
+	local milliseconds = 0
+	local fraction, zone = string.match(suffix, "^%.(%d+)(.*)$")
+	if fraction then
+		milliseconds = tonumber(string.sub(fraction .. "000", 1, 3)) or 0
+		suffix = zone
+	end
+	local offset = 0
+	if suffix ~= "Z" then
+		local sign, zoneHour, zoneMinute = string.match(suffix, "^([+-])(%d%d):(%d%d)$")
+		local hours, minutes = tonumber(zoneHour), tonumber(zoneMinute)
+		if not sign or not hours or not minutes or hours > 23 or minutes > 59 then
+			return nil
+		end
+		offset = (hours * 60 + minutes) * 60 * (if sign == "+" then 1 else -1)
+	end
+
+	-- Luau interprets os.time date tables in UTC. Round-trip to reject overflowed fields.
+	local seconds = os.time({
+		year = tonumber(year), month = tonumber(month), day = tonumber(day),
+		hour = tonumber(hour), min = tonumber(minute), sec = tonumber(second),
+	})
+	if not seconds or os.date("!%Y-%m-%dT%H:%M:%S", seconds) ~= string.sub(value, 1, 19) then
+		return nil
+	end
+	return (seconds - offset) * 1000 + milliseconds
+end
+
+local function parseCreditExpiries(provider: string, details: { unknown }): { number }?
+	local now = os.time() * 1000
+	local expiries: { number }? = nil
+	for _, detail in ipairs(details) do
+		if type(detail) ~= "table" then
+			continue
+		end
+		local status = detail.status
+		if provider == "anthropic" then
+			-- OMP counts unexpired grants with remaining resets even when not redeemable now.
+			local remaining = finiteNumber(detail.remainingCount)
+			if not remaining or remaining < 1 or remaining % 1 ~= 0
+				or (status ~= "available" and status ~= "unavailable" and status ~= "paused")
+			then
+				continue
+			end
+		elseif status ~= "available" and status ~= nil then
+			-- OMP's Codex report only includes available credits and allows an omitted status.
+			continue
+		end
+
+		local expiry = parseExpiry(detail.expiresAt)
+		if expiry and expiry > now then
+			expiries = expiries or {}
+			table.insert(expiries, expiry)
+		end
+	end
+	if expiries then
+		table.sort(expiries)
+	end
+	return expiries
+end
+
+local function parseUsage(stdout: string): ({ Row }?, string?)
+	if not string.find(stdout, "%S") then
+		return nil, "OMP returned no usage data."
+	end
+
+	local decoded, payload = pcall(tern.json.decode, stdout)
+	if not decoded then
+		return nil, "OMP returned invalid usage JSON."
+	end
+	if type(payload) ~= "table" or type(payload.reports) ~= "table" then
+		return nil, "OMP returned an unexpected usage report."
+	end
+
+	local accounts: { Account } = {}
+	local emailCounts: { [string]: number } = {}
+	local stableCounts: { [string]: number } = {}
+	local function collect(reports: any, status: string?)
+		if type(reports) ~= "table" then
+			return
+		end
+		for _, report in ipairs(reports) do
+			local account = accountIdentity(report, status)
+			if account then
+				addIdentity(emailCounts, account.emailKey)
+				addIdentity(stableCounts, account.stableKey)
+				table.insert(accounts, account)
+			end
+		end
+	end
+	collect(payload.reports, nil)
+	collect(payload.accountsWithoutUsage, "unknown")
+
+	local rows: { Row } = {}
+	local ordinals: { [string]: number } = {}
+	for _, entry in ipairs(accounts) do
+		local provider = entry.provider
+		-- Ordinals are display-only. Refuse ambiguous keys even when one report has no windows.
+		local account = (ordinals[provider] or 0) + 1
+		ordinals[provider] = account
+		local accountKey: string? = nil
+		local stableKey, emailKey = entry.stableKey, entry.emailKey
+		if stableKey then
+			if stableCounts[stableKey] == 1 then
+				accountKey = tern.sha256(stableKey)
+			end
+		elseif emailKey and emailCounts[emailKey] == 1 then
+			local orgId = entry.orgId
+			accountKey = tern.sha256(if orgId then emailKey .. "\0" .. orgId else emailKey)
+		end
+		local report = entry.report
+		local firstRow = #rows + 1
+		local resetCredits = report.resetCredits
+		local credits = if type(resetCredits) == "table" then finiteNumber(resetCredits.availableCount) else nil
+		if credits and (credits < 0 or credits % 1 ~= 0) then
+			credits = nil
+		end
+		local creditExpiries =
+			if credits and credits > 0 and type(resetCredits.credits) == "table"
+				then parseCreditExpiries(provider, resetCredits.credits)
+				else nil
+
+		if not entry.status and type(report.limits) == "table" then
+			for _, limit in ipairs(report.limits) do
+				if type(limit) ~= "table" or type(limit.label) ~= "string" or limit.label == "" then
+					continue
+				end
+				local amount, window = limit.amount, limit.window
+				local used = if type(amount) == "table" then finiteNumber(amount.usedFraction) else nil
+				local resetsAt = if type(window) == "table" then finiteNumber(window.resetsAt) else nil
+				local status = limit.status
+				if status ~= "ok" and status ~= "warning" and status ~= "exhausted" then
+					status = if status == "unknown" or used == nil then "unknown" else nil
+				end
+				table.insert(rows, {
+					provider = provider,
+					account = account,
+					accountKey = accountKey,
+					accountEmail = entry.email,
+					label = limit.label,
+					used = if used then math.clamp(used, 0, 1) else nil,
+					resetsAt = resetsAt,
+					credits = credits,
+					creditExpiries = creditExpiries,
+					status = status,
+				})
+			end
+		end
+		if #rows < firstRow then
+			table.insert(rows, {
+				provider = provider,
+				account = account,
+				accountKey = accountKey,
+				accountEmail = entry.email,
+				label = "",
+				credits = credits,
+				creditExpiries = creditExpiries,
+				status = entry.status or "unknown",
+			})
+		end
+	end
+
+	if #rows == 0 then
+		return nil, "OMP reported no Anthropic or OpenAI quota windows."
+	end
+	return rows, nil
+end
+
+local function profileExecutable(): string?
+	local user = tern.getenv("USER") or tern.getenv("LOGNAME")
+	if user and string.match(user, "^[%w_][%w_.-]*$") then
+		local path = "/etc/profiles/per-user/" .. user .. "/bin/omp"
+		if tern.fs.exists(path) then
+			return path
+		end
+	end
+	return nil
+end
+
+function quota.fetch(callback: Callback)
+	local argv = { "omp", "usage", "--json", "--no-extensions" }
+	local options = { timeout_ms = 30000 }
+	local function onExit(result)
+		if result.timed_out then
+			callback(nil, "OMP usage timed out.")
+		elseif result.status ~= 0 then
+			callback(nil, "OMP usage failed (exit status " .. result.status .. ").")
+		else
+			callback(parseUsage(result.stdout))
+		end
+	end
+
+	-- Spawning raises synchronously; both successful runs and failures must complete asynchronously.
+	if pcall(tern.process.run, argv, options, onExit) then
+		return
+	end
+	local profile = profileExecutable()
+	if profile then
+		argv[1] = profile
+		if pcall(tern.process.run, argv, options, onExit) then
+			return
+		end
+	end
+	tern.timer(0, function()
+		callback(nil, "Could not start OMP on this host.")
+	end)
+end
+
+return quota

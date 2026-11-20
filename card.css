@@ -1,0 +1,52 @@
+/* Only a pinned account with a reported value has a single quota meter. */
+.wg[data-widget='omp-quota/usage']:is([data-tone='overview'], [data-tone='muted']) > .wg-bar {
+	display: none;
+}
+
+.wg[data-widget='omp-quota/usage']:is([data-tone^='pinned-'], [data-tone='warn'], [data-tone='error']) > .wg-bar {
+	width: 72px;
+	height: 4px;
+	border-radius: 999px;
+	background: var(--l3);
+}
+
+.wg[data-widget='omp-quota/usage'][data-tone='pinned-anthropic'] > .wg-bar {
+	--wg-fill: color-mix(in srgb, var(--warn) 72%, var(--bad));
+}
+
+.wg[data-widget='omp-quota/usage'][data-tone='pinned-openai-codex'] > .wg-bar {
+	--wg-fill: var(--accent);
+}
+
+.wg[data-widget='omp-quota/usage'][data-tone='warn'] > .wg-bar {
+	--wg-fill: var(--warn);
+}
+
+.wg[data-widget='omp-quota/usage'][data-tone='error'] > .wg-bar {
+	--wg-fill: var(--bad);
+}
+
+.wgc[data-widget='omp-quota/usage'] {
+	width: 370px;
+}
+
+/* Standard 8px inset plus one 22px quota row. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-rows {
+	padding-bottom: 30px;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:not(.bare) {
+	padding: 0 18px;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row > .wgc-k {
+	color: var(--t2);
+	font-weight: 550;
+}
+
+/* Extend the OpenAI section rule across the card's 12px content inset. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row.bare[data-tone='accent']:not(:first-child) {
+	margin: 4px -12px 0;
+	padding: 4px 12px 0;
+	border-top: 1px solid var(--l2);
+}

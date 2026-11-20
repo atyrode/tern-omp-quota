@@ -28,10 +28,11 @@ Click **OMP Quota** for a wider card with a full-width divider between providers
 Each account lists its usage windows, including Anthropic's Fable window when
 reported, with longer meters, percentages used, and reset countdowns, plus any
 reported banked credit expiries.
-Use **Pin** beside an account to switch to a compact status tile with a pin
-symbol, an abbreviated provider name, and a meter for the account's tightest
-reported quota window. The meter and percentage show quota **used**, not
-remaining, and the tile shows the time until that window resets when reported.
+Use **Pin** beside an account to show its tightest reported quota window in the
+status line. The provider icon sits left of a compact row such as `7d  35%  6d9h`.
+If the icon is unavailable, a provider abbreviation identifies the tile instead.
+In bar style, a thin meter under the row shows quota **used**, as does the
+percentage. The last number counts down to the reset when reported.
 **Unpin** restores the provider overview. Accounts without an unambiguous
 identity cannot be pinned. Pins apply to the host and its attached clients.
 Only the host plugin is needed: no desktop companion, SSH configuration, or

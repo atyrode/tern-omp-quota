@@ -3,27 +3,71 @@
 	display: none;
 }
 
-.wg[data-widget='omp-quota/usage']:is([data-tone^='pinned-'], [data-tone='warn'], [data-tone='error']) > .wg-bar {
-	width: 72px;
-	height: 4px;
-	border-radius: 999px;
-	background: var(--l3);
+/* Match the native usage window's 18px stack inside the 20px widget. */
+.wg[data-widget='omp-quota/usage'][data-tone^='pinned-']:not(.blank):has(> .wg-bar:not(.none)) {
+	display: inline-grid;
+	grid-template-columns: auto;
+	grid-template-rows: 14px 2px;
+	align-content: center;
+	gap: 2px 6px;
 }
 
-.wg[data-widget='omp-quota/usage'][data-tone='pinned-anthropic'] > .wg-bar {
+.wg[data-widget='omp-quota/usage'][data-tone^='pinned-']:has(> .wg-bar:not(.none)):has(> .wg-ico:not(.none)) {
+	grid-template-columns: auto auto;
+}
+
+.wg[data-widget='omp-quota/usage'][data-tone^='pinned-']:has(> .wg-bar:not(.none)) > .wg-ico {
+	grid-column: 1;
+	grid-row: 1 / 3;
+}
+
+.wg[data-widget='omp-quota/usage'][data-tone^='pinned-']:has(> .wg-bar:not(.none)) > .wg-ico svg {
+	width: 13px;
+	height: 13px;
+}
+
+.wg[data-widget='omp-quota/usage'][data-tone^='pinned-'] > .wg-v {
+	grid-row: 1;
+	line-height: 14px;
+	white-space: pre;
+}
+
+.wg[data-widget='omp-quota/usage'][data-tone^='pinned-'] > .wg-bar {
+	grid-row: 2;
+	width: auto;
+	height: 2px;
+}
+
+.wg[data-widget='omp-quota/usage'][data-tone^='pinned-']:has(> .wg-ico:not(.none)) > :is(.wg-v, .wg-bar) {
+	grid-column: 2;
+}
+
+.wg[data-widget='omp-quota/usage']:where([data-tone^='pinned-anthropic']) {
+	--omp-quota-provider-label: 'Anth.  ';
 	--wg-fill: color-mix(in srgb, var(--warn) 72%, var(--bad));
 }
 
-.wg[data-widget='omp-quota/usage'][data-tone='pinned-openai-codex'] > .wg-bar {
+.wg[data-widget='omp-quota/usage']:where([data-tone^='pinned-openai-codex']) {
+	--omp-quota-provider-label: 'OAI.  ';
 	--wg-fill: var(--accent);
 }
 
-.wg[data-widget='omp-quota/usage'][data-tone='warn'] > .wg-bar {
+.wg[data-widget='omp-quota/usage']:where([data-tone^='pinned-'][data-tone$='-warn']) {
 	--wg-fill: var(--warn);
+	color: var(--warn);
 }
 
-.wg[data-widget='omp-quota/usage'][data-tone='error'] > .wg-bar {
+.wg[data-widget='omp-quota/usage']:where([data-tone^='pinned-'][data-tone$='-error']) {
 	--wg-fill: var(--bad);
+	color: var(--bad);
+}
+
+.wg[data-widget='omp-quota/usage'][data-tone^='pinned-']:not(:has(> .wg-ico svg)) > .wg-v::before {
+	content: var(--omp-quota-provider-label);
+	display: inline;
+	height: auto;
+	overflow: visible;
+	visibility: visible;
 }
 
 .wgc[data-widget='omp-quota/usage'] {

@@ -4,10 +4,9 @@ local widget = {}
 local WIDGET_ID = "usage"
 local PIN_STORE_KEY = "pinnedAccount"
 
-local PIN_GLYPH = "📌"
-local PROVIDERS: { [string]: { full: string, short: string } } = {
-	anthropic = { full = "Anthropic", short = "Anth." },
-	["openai-codex"] = { full = "OpenAI", short = "OAI." },
+local PROVIDERS: { [string]: { full: string, icon: string } } = {
+	anthropic = { full = "Anthropic", icon = "provider-anthropic" },
+	["openai-codex"] = { full = "OpenAI", icon = "provider-openai-codex" },
 }
 local WEEKLY_WINDOW_NAMES: { [string]: string } = {
 	["7 days"] = "7d",
@@ -108,17 +107,22 @@ local function windowText(row: QuotaRow, used: number, now: number, width: numbe
 end
 
 local function pinnedView(provider: string?, tightest: QuotaRow?, now: number, card: { WidgetCardRow }): WidgetView
-	local title = if provider then PIN_GLYPH .. " " .. PROVIDERS[provider].short else PIN_GLYPH
+	local info = if provider then PROVIDERS[provider] else nil
 	local used = if tightest then tightest.used else nil
-	if not tightest or not used then
-		return { text = title .. " · unavailable", tone = "muted", card = card }
+	if not tightest or not used or not info then
+		local label = if info then info.full else "Pinned account"
+		return { text = label .. " · unavailable", tone = "muted", card = card }
 	end
 	local tag = windowName(tightest.label) or tightest.label
 	local reset = if tightest.resetsAt then remainingText(tightest.resetsAt, now) else "—"
+	local usage = percent(used)
+	local severity = tone(tightest, used)
 	return {
-		text = string.format("%s · %s %s used ↻ %s", title, tag, percent(used), reset),
+		text = string.format("%s  %s  %s", tag, usage, reset),
+		icon = info.icon,
+		title = string.format("%s · %s · %s used · reset: %s", info.full, tag, usage, reset),
 		value = used,
-		tone = tone(tightest, used) or ("pinned-" .. tightest.provider),
+		tone = "pinned-" .. tightest.provider .. (if severity then "-" .. severity else ""),
 		card = card,
 	}
 end
@@ -312,7 +316,7 @@ local function rebuildViews(reportedRows: { QuotaRow })
 	end
 
 	if pin then
-		view = if loading then { text = PIN_GLYPH .. " · loading…", tone = "muted", card = card }
+		view = if loading then { text = "Pinned account loading…", tone = "muted", card = card }
 			else pinnedView(pinnedProvider, pinnedTightest, now, card)
 	elseif loading then
 		view = { text = "OMP quotas loading…", tone = "overview", card = card }

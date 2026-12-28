@@ -1,4 +1,4 @@
-# Seven accounts in the shape of `omp usage --json`: spent, nearly spent, calm and idle.
+# Eight accounts in the shape of `omp usage --json`: spent, nearly spent, calm and idle.
 def hours(h): $now + (h * 3600000 | floor) + 30000;
 def iso(ms): ms / 1000 | floor | todate;
 def limit(id; name; window; span; used; h; tier):
@@ -12,6 +12,11 @@ def five(used; h): limit("anthropic:5h"; "Claude 5 Hour"; "5h"; 5; used; h; null
 def week(used; h): limit("anthropic:7d"; "Claude 7 Day"; "7d"; 168; used; h; null);
 def fable(used; h): limit("anthropic:7d:fable"; "Claude 7 Day (Fable)"; "7d"; 168; used; h; "fable");
 def month(used; h): limit("openai-codex:primary"; "30 days"; "30d"; 720; used; h; null);
+# A calendar month, which OMP gives no length.
+def allowance(used; h):
+  { id: "monthly", label: "Monthly allowance", scope: { provider: "google-ai-ultra", windowId: "monthly" },
+    window: { id: "monthly", label: "Monthly", resetsAt: hours(h) }, amount: { usedFraction: used },
+    status: (if used >= 1 then "exhausted" else "ok" end) };
 def account(provider; name; credential; limits; resets):
   { provider: provider, fetchedAt: ($now - 40000), limits: limits,
     metadata: { email: (name + "@example.com"), accountId: ("acct-" + name), credentialId: credential } }
@@ -28,7 +33,8 @@ def account(provider; name; credential; limits; resets):
     account("anthropic"; "delta"; 14; [week(0.68; 151), fable(0; 151)]; 1),
     account("anthropic"; "ember"; 15; [five(0.43; 3.44), week(0.07; 90), fable(0; 90)]; 2),
     account("openai-codex"; "fjord.and.meadow"; 16; [month(0.85; 542)]; 0),
-    account("openai-codex"; "grove"; 17; [month(1; 519)]; 0) ],
+    account("openai-codex"; "grove"; 17; [month(1; 519)]; 0),
+    account("google-ai-ultra"; "lagoon"; 18; [allowance(1; 80)]; 0) ],
   accountsWithoutUsage: [],
   disabledCredentials: [
     { id: 7, provider: "openai-codex", type: "oauth", email: "heron@example.com",

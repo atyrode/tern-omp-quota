@@ -35,6 +35,9 @@ type Row = {
 	account: number,
 	accountKey: string?,
 	accountEmail: string?,
+	-- What to call an account its tool does not name, and what its limits are of.
+	accountName: string?,
+	detail: string?,
 	label: string,
 	used: number?,
 	resetsAt: number?,
@@ -50,10 +53,12 @@ type Row = {
 	blocked: boolean,
 	tier: string?,
 	spanMs: number?,
+	-- A calendar month, whatever its length.
+	monthly: boolean?,
 	measuredAt: number?,
 }
 
-type SignedOut = { provider: string, email: string? }
+type SignedOut = { provider: string, email: string?, name: string? }
 
 type Callback = (rows: { Row }?, reason: string?, signedOut: { SignedOut }?) -> ()
 
@@ -106,6 +111,27 @@ local function isDisabled(entry: any): boolean
 			or type(entry.disabledAtMs) == "number")
 end
 
+local REPORTED: { [string]: boolean } = { anthropic = true, ["openai-codex"] = true, ["google-ai-ultra"] = true }
+
+-- How long the calendar month that ends at `endsAt` is: from the same day of the
+-- month before, or that month's last day. Nil when it is no date.
+local function monthSpan(endsAt: number): number?
+	local date = os.date("!*t", endsAt // 1000)
+	if not date then
+		return nil
+	end
+	local first = os.time({ year = date.year, month = date.month, day = 1 })
+	local before = os.time({
+		year = if date.month == 1 then date.year - 1 else date.year,
+		month = if date.month == 1 then 12 else date.month - 1,
+		day = 1,
+	})
+	if not first or not before then
+		return nil
+	end
+	return math.max((first - before) * 1000, date.day * 86400000)
+end
+
 local function accountIdentity(report: any, status: string?): Account?
 	if type(report) ~= "table" then
 		return nil
@@ -116,7 +142,7 @@ local function accountIdentity(report: any, status: string?): Account?
 		return nil
 	end
 	local provider = report.provider
-	if provider ~= "anthropic" and provider ~= "openai-codex" then
+	if not REPORTED[provider] then
 		return nil
 	end
 	local identity = if status then report else report.metadata
@@ -127,15 +153,15 @@ local function accountIdentity(report: any, status: string?): Account?
 	local prefix = provider .. "\0"
 	local emailKey = if normalized then prefix .. "email\0" .. normalized else nil
 	local stableKey: string? = nil
-	if provider == "anthropic" and accountId then
-		-- A Claude account can hold several org-scoped subscriptions.
-		stableKey = prefix .. "account\0" .. accountId .. "\0" .. (orgId or "")
-	elseif provider == "openai-codex" then
+	if provider == "openai-codex" then
 		local workspace = accountId or orgId
 		-- This ID identifies a ChatGPT workspace, not an individual seat.
 		if workspace and normalized then
 			stableKey = prefix .. "workspace\0" .. workspace .. "\0" .. normalized
 		end
+	elseif accountId then
+		-- A Claude account can hold several org-scoped subscriptions.
+		stableKey = prefix .. "account\0" .. accountId .. "\0" .. (orgId or "")
 	end
 	-- Keep candidate identities local; only the selected digest leaves the host parser.
 	return {
@@ -406,6 +432,10 @@ local function parseUsage(stdout: string): ({ Row }?, string?, { SignedOut }?)
 				local used = if type(amount) == "table" then finiteNumber(amount.usedFraction) else nil
 				local resetsAt = if type(window) == "table" then finiteNumber(window.resetsAt) else nil
 				local spanMs = if type(window) == "table" then finiteNumber(window.durationMs) else nil
+				local monthly = type(window) == "table" and window.id == "monthly"
+				if monthly and resetsAt and not spanMs then
+					spanMs = monthSpan(resetsAt)
+				end
 				local tier = if type(limit.scope) == "table" then limit.scope.tier else nil
 				local limitId = if type(limit.id) == "string" then limit.id else nil
 				local status = limit.status
@@ -424,11 +454,13 @@ local function parseUsage(stdout: string): ({ Row }?, string?, { SignedOut }?)
 					savedResets = saved,
 					resetTarget = resetTarget,
 					limitId = limitId,
-					shared = type(limit.scope) == "table" and limit.scope.shared == true,
+					-- Every model of a Google plan draws on its one allowance.
+					shared = provider == "google-ai-ultra" or (type(limit.scope) == "table" and limit.scope.shared == true),
 					blocked = blocked,
 					status = status,
 					tier = if type(tier) == "string" and tier ~= "" then tier else nil,
 					spanMs = if spanMs and spanMs > 0 then spanMs else nil,
+					monthly = monthly,
 					measuredAt = measuredAt,
 				})
 			end
@@ -464,15 +496,15 @@ local function parseUsage(stdout: string): ({ Row }?, string?, { SignedOut }?)
 	end
 
 	if #rows == 0 and #signedOut == 0 then
-		return nil, "OMP reported no Anthropic or OpenAI quota windows."
+		return nil, "OMP reported no quota windows."
 	end
 	return rows, nil, signedOut
 end
 
-local function profileExecutable(): string?
+local function profileExecutable(program: string): string?
 	local user = tern.getenv("USER") or tern.getenv("LOGNAME")
 	if user and string.match(user, "^[%w_][%w_.-]*$") then
-		local path = "/etc/profiles/per-user/" .. user .. "/bin/omp"
+		local path = "/etc/profiles/per-user/" .. user .. "/bin/" .. program
 		if tern.fs.exists(path) then
 			return path
 		end
@@ -482,17 +514,17 @@ end
 
 type Exit = { status: number, stdout: string, stderr: string, timed_out: boolean }
 
--- Runs omp with `args`; `done` always comes later, never from this call. No
--- exit means that omp could not be started.
-local function run(args: { string }, timeoutMs: number, done: (exit: Exit?) -> ())
-	local argv = { "omp", table.unpack(args) }
+-- Runs `program` with `args`; `done` always comes later, never from this call.
+-- No exit means that it could not be started.
+local function run(program: string, args: { string }, timeoutMs: number, done: (exit: Exit?) -> ())
+	local argv = { program, table.unpack(args) }
 	local options = { timeout_ms = timeoutMs }
 
 	-- Spawning raises synchronously.
 	if pcall(tern.process.run, argv, options, done) then
 		return
 	end
-	local profile = profileExecutable()
+	local profile = profileExecutable(program)
 	if profile then
 		argv[1] = profile
 		if pcall(tern.process.run, argv, options, done) then
@@ -515,14 +547,113 @@ local function failure(exit: Exit?): string?
 	return nil
 end
 
-function quota.fetch(callback: Callback)
-	run({ "usage", "--json", "--no-extensions" }, 30000, function(exit)
-		local reason = failure(exit)
-		if exit and not reason then
-			callback(parseUsage(exit.stdout))
-		else
-			callback(nil, reason)
+local ANTIGRAVITY_SPANS: { [string]: number } = { weekly = 7 * 86400000, ["5h"] = 5 * 3600000 }
+-- How long its last good reading stands in for one that failed.
+local ANTIGRAVITY_KEPT_MS = 900000
+local antigravityRows: { Row } = {}
+local antigravityAt = 0
+
+-- `agy` does not say which account it reads, so the line carries its own name.
+local function antigravityRow(now: number): Row
+	return {
+		provider = "antigravity",
+		account = 1,
+		accountKey = tern.sha256("antigravity"),
+		accountName = "Antigravity",
+		detail = "Gemini models",
+		label = "",
+		shared = true,
+		blocked = false,
+		measuredAt = now,
+	}
+end
+
+-- The Gemini limits in `agy usage --json`. Its small group of other makers'
+-- models is left out.
+local function parseAntigravity(stdout: string, now: number): { Row }?
+	local decoded, payload = pcall(tern.json.decode, stdout)
+	local command = if decoded and type(payload) == "table" then payload.command else nil
+	local data = if type(command) == "table" then command.data else nil
+	if type(data) ~= "table" or type(data.groups) ~= "table" then
+		return nil
+	end
+	local rows: { Row } = {}
+	for _, group in ipairs(data.groups) do
+		for _, bucket in ipairs(if type(group) == "table" and type(group.buckets) == "table" then group.buckets else {}) do
+			if type(bucket) ~= "table" or type(bucket.id) ~= "string" or string.sub(bucket.id, 1, 7) ~= "gemini-" then
+				continue
+			end
+			local left, resetsAt = finiteNumber(bucket.remaining_fraction), parseExpiry(bucket.reset_time)
+			local spanMs = if type(bucket.window) == "string" then ANTIGRAVITY_SPANS[bucket.window] else nil
+			-- A 5h window without a reset time has not started.
+			if not left or not spanMs or (bucket.window == "5h" and not resetsAt) then
+				continue
+			end
+			local row = antigravityRow(now)
+			row.label = "Antigravity " .. bucket.window
+			row.limitId = "antigravity:" .. bucket.id
+			row.used = math.clamp(1 - left, 0, 1)
+			row.resetsAt = resetsAt
+			row.spanMs = spanMs
+			table.insert(rows, row)
 		end
+	end
+	return if #rows > 0 then rows else nil
+end
+
+local function readAntigravity(done: (rows: { Row }, signedOut: SignedOut?) -> ())
+	-- Each call would leave a log file of its own in agy's folder.
+	run("agy", { "usage", "--json", "--log-file", "/dev/null" }, 20000, function(exit)
+		if not exit then
+			done({}, nil)
+			return
+		end
+		local now = os.time() * 1000
+		local rows = if exit.status == 0 and not exit.timed_out then parseAntigravity(exit.stdout, now) else nil
+		if rows then
+			antigravityRows, antigravityAt = rows, now
+		elseif string.find(string.lower(exit.stderr .. exit.stdout), "sign in", 1, true) then
+			antigravityRows, antigravityAt = {}, 0
+			done({}, { provider = "antigravity", name = "Antigravity" })
+			return
+		elseif now - antigravityAt > ANTIGRAVITY_KEPT_MS then
+			local row = antigravityRow(now)
+			row.status = "unknown"
+			antigravityRows = { row }
+		end
+		done(antigravityRows, nil)
+	end)
+end
+
+-- One reading of every account, once both tools have answered. Without OMP's
+-- there is none; without Antigravity's, only its line is missing.
+function quota.fetch(callback: Callback)
+	local waiting = 2
+	local rows: { Row }?, reason: string?, signedOut: { SignedOut }? = nil, nil, nil
+	local antigravity: { Row }, antigravityOut: SignedOut? = {}, nil
+	local function arrived()
+		waiting -= 1
+		if waiting > 0 then
+			return
+		end
+		if rows and signedOut then
+			table.move(antigravity, 1, #antigravity, #rows + 1, rows)
+			if antigravityOut then
+				table.insert(signedOut, antigravityOut)
+			end
+		end
+		callback(rows, reason, signedOut)
+	end
+	run("omp", { "usage", "--json", "--no-extensions" }, 30000, function(exit)
+		reason = failure(exit)
+		if exit and not reason then
+			rows, reason, signedOut = parseUsage(exit.stdout)
+		end
+		arrived()
+	end)
+	readAntigravity(function(found, out)
+		antigravity, antigravityOut = found, out
+		arrived()
 	end)
 end
 
@@ -548,7 +679,7 @@ function quota.spendReset(target: string, creditId: string, before: Before, call
 		end)
 		return
 	end
-	run({ "usage", "reset", target .. ":" .. creditId, "--no-extensions" }, SPEND_TIMEOUT_MS, function(exit)
+	run("omp", { "usage", "reset", target .. ":" .. creditId, "--no-extensions" }, SPEND_TIMEOUT_MS, function(exit)
 		if not exit then
 			mark(nil, false)
 			callback("refused", "omp is not installed on this host")

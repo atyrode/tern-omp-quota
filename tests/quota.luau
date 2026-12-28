@@ -164,4 +164,69 @@ broken = true
 quota.spendReset("anthropic/7", "launch-1", BEFORE, function(got) outcome = got end)
 same(#calls, 0, "no omp call without a mark")
 same(outcome, "refused", "nothing was used")
+
+-- Google AI Ultra: one allowance for the calendar month, which OMP gives no length.
+broken = false
+store = {}
+local function allowance(resetsAt)
+	return read({ reports = { { provider = "google-ai-ultra", fetchedAt = now,
+		metadata = { accountId = "acct-g", email = "one@example.com", credentialId = 9 },
+		limits = { { id = "monthly", label = "Monthly allowance", status = "ok", scope = {},
+			window = { id = "monthly", resetsAt = resetsAt }, amount = { usedFraction = 0.4 } } } } } })[1]
+end
+local march = allowance(os.time({ year = 2027, month = 3, day = 1, hour = 8 }) * 1000)
+same(march.spanMs, 28 * 24 * HOUR, "February's length")
+same(march.monthly, true, "a calendar month")
+same(march.shared, true, "one allowance for every model")
+same(allowance(os.time({ year = 2027, month = 1, day = 1, hour = 8 }) * 1000).spanMs, 31 * 24 * HOUR, "over the new year")
+same(allowance(os.time({ year = 2027, month = 3, day = 31, hour = 8 }) * 1000).spanMs, 31 * 24 * HOUR, "from February's last day")
+same(allowance(0).spanMs, nil, "no month before the first one")
+same(allowance(-62135596800000).spanMs, nil, "no date at all")
+
+-- Antigravity: a second program beside OMP, which never holds OMP's reading back.
+agyInstalled = true
+local function beside(exit)
+	local got, out, times = nil, nil, 0
+	quota.fetch(function(all, _, signed)
+		got, out, times = all, signed, times + 1
+	end)
+	same(answer(json({ reports = { report("a", "org-1") } })), "omp usage --json --no-extensions", "OMP's command")
+	same(times, 0, "waits for both")
+	same(answer(exit), "agy usage --json --log-file /dev/null", "Antigravity's command")
+	same(times, 1, "one reading for both")
+	same(got[1].provider, "anthropic", "OMP's accounts are there whatever Antigravity said")
+	local found = {}
+	for _, line in got do
+		if line.provider == "antigravity" then
+			table.insert(found, line)
+		end
+	end
+	return found, out
+end
+local function bucket(id, window, left, reset)
+	return { id = id, window = window, remaining_fraction = left, reset_time = reset }
+end
+local function usage(...)
+	return json({ status = "SUCCESS", command = { data = { groups = {
+		{ name = "Gemini Models", buckets = { ... } },
+		{ name = "Claude and GPT models", buckets = { bucket("3p-weekly", "weekly", 0.06, "2027-01-04T03:42:33Z") } },
+	} } } })
+end
+local found, out = beside({ status = 1, stderr = "network is unreachable" })
+same(#found .. " " .. found[1].status .. found[1].label, "1 unknown", "never read: says that there is no reading")
+found, out = beside({ status = 1, stderr = "Error: Please sign in to view account usage." })
+same(#found .. " " .. out[1].name, "0 Antigravity", "signed out")
+found = beside(usage(bucket("gemini-weekly", "weekly", 0.85, "2027-01-02T21:51:20Z"), bucket("gemini-5h", "5h", 0.39, "2026-12-29T02:57:25Z")))
+same(#found, 2, "only the Gemini limits")
+same(math.round(found[1].used * 100) .. " " .. math.round(found[2].used * 100), "15 61", "what is left, turned into what is used")
+same(found[1].spanMs .. " " .. found[2].spanMs, 168 * HOUR .. " " .. 5 * HOUR, "their lengths")
+same(found[1].resetsAt, os.time({ year = 2027, month = 1, day = 2, hour = 21, min = 51, sec = 20 }) * 1000, "when it resets")
+same(#beside({ status = 1, stderr = "network is unreachable" }), 2, "a failure keeps the last reading for a while")
+same(#beside({ stdout = "not json" }), 2, "so does an answer that cannot be read")
+same(#beside(usage(bucket("gemini-weekly", "weekly", 1, nil), bucket("gemini-5h", "5h", 1, nil))), 1, "a 5h window that has not started")
+local lost
+quota.fetch(function(all, why) lost = tostring(all) .. " " .. why end)
+answer({ status = 1 })
+answer(usage(bucket("gemini-weekly", "weekly", 0.85, nil)))
+same(lost, "nil omp failed (exit 1)", "OMP's failure still counts")
 print("quota: ok")

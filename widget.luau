@@ -1,6 +1,7 @@
 --!strict
 -- How much of each account's quota is used, one line per account by its weekly
--- or monthly limit, the emptiest first, with the 5h limit as a second mark. Meant to be read in a second, many times a day: only what OMP reports.
+-- or monthly limit, the emptiest first, with the 5h limit as a second mark. Meant
+-- to be read in a second, many times a day: only what OMP and Antigravity report.
 local quota = require('./quota')
 local model = require('./model')
 
@@ -19,14 +20,21 @@ local MAX_RESET_ROWS = 4
 local FOOT_ROOM = 44
 local MAX_TEXT = 200
 
-local PROVIDERS: { [string]: string } = { anthropic = "Anthropic", ["openai-codex"] = "OpenAI" }
+local PROVIDERS: { [string]: string } = {
+	anthropic = "Anthropic",
+	["openai-codex"] = "OpenAI",
+	["google-ai-ultra"] = "Google AI Ultra",
+	antigravity = "Antigravity",
+}
+-- Those that give saved resets.
+local RESETTABLE: { [string]: boolean } = { anthropic = true, ["openai-codex"] = true }
 -- Window names the stylesheet draws in their own column, from the row id.
-local STYLED_WINDOWS: { [string]: boolean } = { ["5h"] = true, ["7d"] = true, ["30d"] = true, Fable = true }
+local STYLED_WINDOWS: { [string]: boolean } = { ["5h"] = true, ["7d"] = true, ["30d"] = true, ["1mo"] = true, Fable = true }
 
 type Account = model.Account
 type Window = model.Window
 type SavedReset = model.SavedReset
-type SignedOut = { provider: string, email: string? }
+type SignedOut = { provider: string, email: string?, name: string? }
 type Button = { id: string, label: string, selected: boolean? }
 -- What a row's button does, kept here so no durable id reaches the card.
 type Action = { account: string, target: string?, credit: string? }
@@ -138,7 +146,9 @@ local function unusedWords(account: Account, now: number): string?
 	if not account.unused or not main or not main.resetsAt then
 		return nil
 	end
-	local period = if main.name == "7d" then "week's" elseif main.name == "30d" then "month's" else main.name
+	local period = if main.name == "7d" then "week's"
+		elseif main.name == "30d" or main.name == "1mo" then "month's"
+		else main.name
 	return `{model.percent(account.unused)} of this {period} quota is unused and is lost in {model.span(main.resetsAt - now)}`
 end
 
@@ -247,7 +257,7 @@ local function detailEntries(account: Account, now: number): { Entry }
 		{
 			row = {
 				id = "d-top-" .. hash,
-				text = clip(`{PROVIDERS[account.provider] or account.provider} · {account.email or account.name}`),
+				text = clip(`{PROVIDERS[account.provider] or account.provider} · {account.detail or account.email or account.name}`),
 			},
 			height = 24,
 		},
@@ -312,7 +322,7 @@ local function detailEntries(account: Account, now: number): { Entry }
 			row = { id = "d-more-" .. hash, text = plural(more, "more saved reset", "more saved resets"), tone = "muted" },
 			height = 24,
 		})
-	elseif account.resets == 0 and shown == 0 and next(listed) == nil then
+	elseif RESETTABLE[account.provider] and account.resets == 0 and shown == 0 and next(listed) == nil then
 		table.insert(entries, { row = { id = "d-none-" .. hash, text = "No saved resets", tone = "muted" }, height = 24 })
 	end
 	return entries
@@ -488,7 +498,7 @@ local function headRows(accounts: { Account }, now: number): { WidgetCardRow }
 	elseif #accounts == 0 then
 		return {
 			{ id = "head", text = "No account signed in" },
-			{ id = "sub", text = "OMP reports no Anthropic or OpenAI account." },
+			{ id = "sub", text = "OMP reports no account." },
 		}
 	elseif failure then
 		local old = age(now, accounts)
@@ -598,7 +608,7 @@ local function signedOutLine(): string?
 	end
 	local names: { string } = {}
 	for _, login in signedOut do
-		local name = login.email and string.match(login.email, "^[^@]+")
+		local name = login.name or (login.email and string.match(login.email, "^[^@]+"))
 		if name and not table.find(names, name) then
 			table.insert(names, name)
 		end

@@ -28,7 +28,6 @@ export type Window = {
 	tier: string?,
 	used: number?,
 	resetsAt: number?,
-	spanMs: number?,
 	level: Level,
 }
 
@@ -89,7 +88,6 @@ local function readWindow(row: any, now: number): Window
 		tier = row.tier,
 		used = used,
 		resetsAt = resetsAt,
-		spanMs = spanMs,
 		level = if spent then "error"
 			elseif used == nil or row.status == "unknown" then "unknown"
 			elseif used >= NEARLY_SPENT or row.status == "warning" then "warn"

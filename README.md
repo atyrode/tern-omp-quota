@@ -72,8 +72,9 @@ tests/unit.sh
 tests/render.sh /tmp/omp-quota-shots
 ```
 
-The first needs `luau` and runs the real modules against a stand-in for Tern. The second renders every `tests/*.txt` state offscreen, light and dark,
-with made-up accounts from `tests/fixtures`. It needs `tern`, `jq` and a Vulkan
+The first needs `luau` and runs the real modules against a stand-in for Tern.
+The second renders every `tests/*.txt` state offscreen, light and dark, with
+made-up accounts from `tests/fixtures`. It needs `tern`, `jq` and a Vulkan
 driver (Mesa's software one will do). The stand-in `tests/bin/omp` answers
 instead of the real one and never spends a reset. To render one state:
 

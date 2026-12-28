@@ -9,6 +9,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cat > "$work/host" <<'TERN'
 local calls, payloads, store, handlers, broken, clock, offered = {}, {}, {}, {}, false, 0, nil
+local agyInstalled = false
 local later = {}
 local tern = {
 	getenv = function() return nil end,
@@ -38,7 +39,10 @@ local tern = {
 	json = { decode = function(text)
 		return payloads[tonumber(string.match(text, "^payload (%d+)$")) or error("bad JSON")]
 	end },
-	process = { run = function(argv, _, done) table.insert(calls, { argv = argv, done = done }) end },
+	process = { run = function(argv, _, done)
+		if argv[1] == "agy" and not agyInstalled then error("no such program") end
+		table.insert(calls, { argv = argv, done = done })
+	end },
 }
 local modules = {}
 local require = function(path) return modules[path] end

@@ -185,4 +185,21 @@ widget.update({ row(1, "spent", { label = "Claude 5 Hour", limitId = "anthropic:
 same(find("^a%-").text, "5h back in 4h", "also when that is the 5h limit")
 line = beside(1, "exhausted", 0.93, "warning")
 assert(string.find(line.id, "-short-", 1, true), "a week nearly used up is not shown as used up")
+
+-- Google's two: the month's allowance, and Antigravity by its own name.
+local function google(provider, extra)
+	extra.provider, extra.credits, extra.savedResets, extra.resetTarget = provider, 0, {}, "none"
+	return row(1, "available", extra)
+end
+local antigravity = google("antigravity", { accountName = "Antigravity", detail = "Gemini models", accountKey = "agy" })
+antigravity.accountEmail = nil
+widget.update({ antigravity, google("google-ai-ultra", { monthly = true, spanMs = 744 * HOUR, used = 0.4, resetsAt = now + 48 * HOUR + 30000 }) },
+	nil, { { provider = "antigravity", name = "Antigravity" } })
+line = find("^a%-antigravity%-w7d%-")
+same(line.actions[1].label .. " " .. line.label, "Antigravity 10%", "Antigravity's line")
+same(find("^a%-google%-ai%-ultra%-w1mo%-").chart.marks[2].title, "60% of this month's quota is unused and is lost in 2d", "the month's sign")
+same(find("^foot").text, "Antigravity is signed out", "a login without an address")
+click(line, "open")
+same(find("^d%-top").text, "Antigravity · Gemini models", "what the line is of")
+same(find("^d%-none"), nil, "it has no saved resets to speak of")
 print("widget: ok")

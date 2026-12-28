@@ -1,9 +1,9 @@
 # OMP Quota for Tern
 
-A status bar widget for people who use several Anthropic and OpenAI accounts
-through [OMP](https://github.com/can1357/oh-my-pi). It shows how much of each
-account's quota is used, to be read in a second. It shows only what OMP
-reports, no forecast.
+A status bar widget for people who use several Anthropic, OpenAI and Google
+accounts through [OMP](https://github.com/can1357/oh-my-pi), and Google's
+Antigravity beside it. It shows how much of each account's quota is used, to be
+read in a second. It shows only what OMP and Antigravity report, no forecast.
 
 ## What it shows
 
@@ -21,6 +21,8 @@ account, from the emptiest to the fullest.
   the account back, the time is that limit's: `5h back in 2h12m`. A model family
   with its own limit (Fable) gets a line of its own only when that limit is used
   up.
+- Google AI Ultra has one line for its monthly allowance (`1mo`). Antigravity has
+  one for its Gemini models; its separate Claude and GPT quota is left out.
 - A blue sign marks quota about to be lost: the weekly or monthly limit is in the
   last 15% of its window and at least 30% is unused. Rest the pointer on it, or
   open the account, to read how much and when.
@@ -30,6 +32,8 @@ account, from the emptiest to the fullest.
 
 With more accounts than fit, the last ones are counted instead of listed. If a
 reading fails, the card keeps the last good one and says how old it is and why.
+When only Antigravity's fails, its line keeps its last one for 15 minutes and
+then says that there is no reading.
 
 ## Saved resets
 
@@ -56,6 +60,9 @@ Open the command palette, choose **Edit widgets…** and add **OMP Quota**. Add
 **Flexible space** before it to push it to the right. Only the host plugin is
 needed: no desktop companion, SSH configuration or OMP extension.
 
+Antigravity's line needs its CLI, `agy`, signed in on the same host. Without it
+the rest works the same. Reading its usage spends no quota.
+
 The host reads usage when the plugin loads and about every two minutes after.
 
 ## Development
@@ -67,7 +74,7 @@ tern plugin link "$PWD"     # use this checkout
 tern plugin unlink omp-quota  # remove it and stop polling
 ```
 
-- `quota.luau` runs `omp` and parses its answers.
+- `quota.luau` runs `omp` and `agy` and parses their answers.
 - `model.luau` finds each account's limits and its group.
 - `widget.luau` and `card.css` draw the bar and the card.
 - `host.luau` schedules the readings.
@@ -82,8 +89,9 @@ tests/render.sh /tmp/omp-quota-shots
 The first needs `luau` and runs the real modules against a stand-in for Tern.
 The second renders every `tests/*.txt` state offscreen, light and dark, with
 made-up accounts from `tests/fixtures`. It needs `tern`, `jq` and a Vulkan
-driver (Mesa's software one will do). The stand-in `tests/bin/omp` answers
-instead of the real one and never spends a reset. To render one state:
+driver (Mesa's software one will do). The stand-ins `tests/bin/omp` and
+`tests/bin/agy` answer instead of the real ones and never spend a reset. To
+render one state:
 
 ```sh
 tests/render.sh /tmp/omp-quota-shots . tests/open.txt

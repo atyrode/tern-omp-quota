@@ -1,0 +1,16 @@
+#!/bin/sh
+# Stand-in for `agy` in offscreen renders: a made-up reading in the shape of
+# `agy usage --json`. With the crowded accounts it is signed out.
+set -eu
+case ${OMP_QUOTA_FIXTURE:-usage} in
+crowded*)
+	echo "Error: Please sign in to view account usage." >&2
+	exit 1
+	;;
+esac
+exec jq -n --argjson now "$(date +%s)" '
+	def bucket(id; window; left; h): { id: id, window: window, remaining_fraction: left,
+		reset_time: (if h then $now + (h * 3600 | floor) + 30 | todate else null end) };
+	{ status: "SUCCESS", command: { name: "usage", data: { groups: [
+		{ name: "Gemini Models", buckets: [bucket("gemini-weekly"; "weekly"; 0.848; 118.6), bucket("gemini-5h"; "5h"; 0.391; 3.7)] },
+		{ name: "Claude and GPT models", buckets: [bucket("3p-weekly"; "weekly"; 0.061; 148.4), bucket("3p-5h"; "5h"; 1; null)] } ] } } }'

@@ -20,7 +20,7 @@ export type SavedReset = {
 
 export type Window = {
 	limitId: string?,
-	-- "5h", "7d", "30d"; a tier's own window carries its name ("Fable").
+	-- "5h", "7d", "30d", "1mo"; a tier's own window carries its name ("Fable").
 	name: string,
 	-- Limits one model family or extra usage only; the account still works.
 	tiered: boolean,
@@ -33,7 +33,7 @@ export type Window = {
 }
 
 -- available: under 90% used. low: nearly used up. spent: nothing left until
--- `backAt`. blocked: its organisation refuses it. unknown: OMP has no reading.
+-- `backAt`. blocked: its organisation refuses it. unknown: there is no reading.
 export type State = "available" | "low" | "spent" | "blocked" | "unknown"
 
 export type Account = {
@@ -42,8 +42,10 @@ export type Account = {
 	provider: string,
 	name: string,
 	email: string?,
+	-- What its limits are of, when that says more than its address.
+	detail: string?,
 	windows: { Window },
-	-- The longest window (7d, 30d), which the account is read by; a tiered one
+	-- The longest window (7d, 30d, 1mo), which the account is read by; a tiered one
 	-- only without any other.
 	main: Window?,
 	-- The short window beside it (5h).
@@ -70,9 +72,11 @@ local NEARLY_SPENT = 0.9
 local SOON = 0.15
 local MUCH = 0.3
 
-local function windowName(label: string, spanMs: number?, tier: string?): string
+local function windowName(label: string, spanMs: number?, tier: string?, monthly: boolean?): string
 	if tier then
 		return string.upper(string.sub(tier, 1, 1)) .. string.sub(tier, 2)
+	elseif monthly then
+		return "1mo"
 	elseif spanMs and spanMs % DAY == 0 then
 		return string.format("%dd", spanMs / DAY)
 	elseif spanMs and spanMs % HOUR == 0 then
@@ -96,7 +100,7 @@ local function readWindow(row: any, now: number): Window
 	end
 	return {
 		limitId = row.limitId,
-		name = windowName(row.label, spanMs, row.tier),
+		name = windowName(row.label, spanMs, row.tier, row.monthly),
 		tiered = row.tier ~= nil or not row.shared,
 		tier = row.tier,
 		used = used,
@@ -185,8 +189,10 @@ function model.accounts(rows: { any }, now: number): { Account }
 				id = id,
 				key = row.accountKey,
 				provider = row.provider,
-				name = if email then string.match(email, "^[^@]+") or email else "Account " .. row.account,
+				name = if email then string.match(email, "^[^@]+") or email
+					else row.accountName or "Account " .. row.account,
 				email = email,
+				detail = row.detail,
 				windows = {},
 				main = nil,
 				short = nil,

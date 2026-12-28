@@ -536,13 +536,13 @@ local function run(program: string, args: { string }, timeoutMs: number, done: (
 	end)
 end
 
-local function failure(exit: Exit?): string?
+local function failure(program: string, exit: Exit?): string?
 	if not exit then
-		return "omp is not installed on this host"
+		return program .. " is not installed on this host"
 	elseif exit.timed_out then
-		return "omp timed out"
+		return program .. " timed out"
 	elseif exit.status ~= 0 then
-		return "omp failed (exit " .. exit.status .. ")"
+		return `{program} failed (exit {exit.status})`
 	end
 	return nil
 end
@@ -602,8 +602,9 @@ local function parseAntigravity(stdout: string, now: number): { Row }?
 end
 
 local function readAntigravity(done: (rows: { Row }, signedOut: SignedOut?) -> ())
-	-- Each call would leave a log file of its own in agy's folder.
-	run("agy", { "usage", "--json", "--log-file", "/dev/null" }, 20000, function(exit)
+	-- Each call would leave a log file of its own in agy's folder. The option goes
+	-- first: agy 1.6.4 no longer takes it after "usage".
+	run("agy", { "--log-file", "/dev/null", "usage", "--json" }, 20000, function(exit)
 		if not exit then
 			done({}, nil)
 			return
@@ -619,6 +620,7 @@ local function readAntigravity(done: (rows: { Row }, signedOut: SignedOut?) -> (
 		elseif now - antigravityAt > ANTIGRAVITY_KEPT_MS then
 			local row = antigravityRow(now)
 			row.status = "unknown"
+			row.detail = "Gemini models · " .. (failure("agy", exit) or "agy gave no quota")
 			antigravityRows = { row }
 		end
 		done(antigravityRows, nil)
@@ -645,7 +647,7 @@ function quota.fetch(callback: Callback)
 		callback(rows, reason, signedOut)
 	end
 	run("omp", { "usage", "--json", "--no-extensions" }, 30000, function(exit)
-		reason = failure(exit)
+		reason = failure("omp", exit)
 		if exit and not reason then
 			rows, reason, signedOut = parseUsage(exit.stdout)
 		end

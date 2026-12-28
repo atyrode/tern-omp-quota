@@ -33,7 +33,7 @@ account, from the emptiest to the fullest.
 With more accounts than fit, the last ones are counted instead of listed. If a
 reading fails, the card keeps the last good one and says how old it is and why.
 When only Antigravity's fails, its line keeps its last one for 15 minutes and
-then says that there is no reading.
+then says that there is no reading; open it to read why.
 
 ## Saved resets
 

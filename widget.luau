@@ -1,6 +1,6 @@
 --!strict
--- How much of each account's quota is used, one line per account, the emptiest
--- first. Meant to be read in a second, many times a day: only what OMP reports.
+-- How much of each account's quota is used, one line per account by its weekly
+-- or monthly limit, the emptiest first, with the 5h limit as a second mark. Meant to be read in a second, many times a day: only what OMP reports.
 local quota = require('./quota')
 local model = require('./model')
 
@@ -105,6 +105,28 @@ local function rowTone(window: Window): string?
 end
 
 ---- account rows -----------------------------------------------------------
+
+-- A row's second drawing, from one chart: its bar is the 5h limit's slim bar, its
+-- mark the pie that fills as `timed` nears its reset.
+local function marks(short: Window?, timed: Window?, now: number): WidgetCardChart?
+	local pie: { WidgetCardBar }? = nil
+	if timed and timed.resetsAt and timed.spanMs then
+		local passed = math.clamp(1 - (timed.resetsAt - now) / timed.spanMs, 0, 1)
+		pie = { { value = passed, title = `{model.percent(passed)} of the {timed.name} window has passed` } }
+	end
+	local used = if short then short.used else nil
+	if not pie and not used then
+		return nil
+	end
+	return {
+		-- A chart needs a bar: without a 5h limit the stylesheet hides it.
+		series = { if short and used
+			then { value = used, tone = rowTone(short), title = `{short.name}: {model.percent(used)} used` }
+			else { value = 0 } },
+		marks = pie,
+		max = 1,
+	}
+end
 
 -- The window's part of a row id, and the row's label: a name the stylesheet
 -- does not know goes in front of the percentage.
@@ -217,9 +239,9 @@ local function detailEntries(account: Account, now: number): { Entry }
 		},
 	}
 
-	-- The line above already gives the fullest one.
+	-- The line above already gives the longest one.
 	for index, window in account.windows do
-		if window == account.binding then
+		if window == account.main then
 			continue
 		end
 		local slug, label = windowParts(window)
@@ -230,6 +252,7 @@ local function detailEntries(account: Account, now: number): { Entry }
 				text = timePhrase(window, now),
 				tone = rowTone(window),
 				meter = if window.level == "unknown" then nil else window.used,
+				chart = if window.level == "unknown" then nil else marks(nil, window, now),
 			},
 			height = 24,
 		})
@@ -277,14 +300,46 @@ local function detailEntries(account: Account, now: number): { Entry }
 	return entries
 end
 
+-- The window whose time matters: the longest, or the short one when that is what
+-- holds the account back.
+local function timedWindow(account: Account): Window?
+	local main, short = account.main, account.short
+	if main and short and account.binding == short and short.level ~= "ok" and short.level ~= main.level then
+		return short
+	end
+	return main
+end
+
 local function accountBlock(account: Account, group: number, now: number): Block
 	local open = openId == identity(account)
-	local binding = account.binding
+	local main, short = account.main, account.short
 	local slug, label = "other", "—"
-	if binding then
-		slug, label = windowParts(binding)
+	if main then
+		slug, label = windowParts(main)
 	end
-	local id = `a-{account.provider}-w{slug}-{hashed(identity(account))}{if open then "-expanded" else ""}`
+	local timed = timedWindow(account)
+	local text, tone = "no reading", "muted" :: string?
+	if account.state == "blocked" then
+		text = "refused by its organisation"
+	elseif timed then
+		text, tone = timePhrase(timed, now), rowTone(timed)
+		if timed ~= main then
+			text = timed.name .. " " .. text
+		end
+	end
+	local parts = { "a", account.provider, "w" .. slug }
+	if short then
+		table.insert(parts, "five")
+	end
+	-- The stylesheet keeps the main limit's ink calm when the short one is why.
+	if timed ~= main and main and main.level == "ok" then
+		table.insert(parts, "short")
+	end
+	table.insert(parts, hashed(identity(account)))
+	if open then
+		table.insert(parts, "expanded")
+	end
+	local id = table.concat(parts, "-")
 	targets[id] = { open = { account = identity(account) } }
 	local block: Block = {
 		account = account,
@@ -294,11 +349,10 @@ local function accountBlock(account: Account, group: number, now: number): Block
 		rows = { {
 			id = id,
 			label = label,
-			text = if account.state == "blocked" then "refused by its organisation"
-				elseif binding then timePhrase(binding, now)
-				else "no reading",
-			tone = if account.state == "blocked" or not binding then "muted" else rowTone(binding),
-			meter = if binding then binding.used else nil,
+			text = text,
+			tone = tone,
+			meter = if main then main.used else nil,
+			chart = if account.state == "blocked" then nil else marks(short, timed, now),
 			actions = { { id = "open", label = clip(account.name), selected = open } },
 		} },
 	}
@@ -327,7 +381,7 @@ local function accountBlock(account: Account, group: number, now: number): Block
 	elseif account.state ~= "spent" and account.state ~= "blocked" then
 		-- A model family's spent limit stops that family on a usable account.
 		for index, window in account.windows do
-			if window.tier and window ~= binding and window.level == "error" then
+			if window.tier and window ~= main and window.level == "error" then
 				local tierSlug, tierLabel = windowParts(window)
 				table.insert(block.rows, {
 					id = `t-w{tierSlug}-{index}-{hashed(identity(account))}`,
@@ -335,6 +389,7 @@ local function accountBlock(account: Account, group: number, now: number): Block
 					text = timePhrase(window, now),
 					tone = "error",
 					meter = window.used,
+					chart = marks(nil, window, now),
 				})
 				block.height += 22
 			end
@@ -357,7 +412,7 @@ local GROUPS = {
 local function before(a: Account, b: Account): boolean
 	local first, second = a.backAt or math.huge, b.backAt or math.huge
 	if first == second then
-		first, second = if a.binding then a.binding.used or 0 else 0, if b.binding then b.binding.used or 0 else 0
+		first, second = if a.main then a.main.used or 0 else 0, if b.main then b.main.used or 0 else 0
 	end
 	if first ~= second then
 		return first < second

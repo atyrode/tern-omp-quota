@@ -13,11 +13,14 @@ for example `4 available · 2 nearly used up`.
 **In the card** (rest the pointer on the widget, or click it): one line per
 account, from the emptiest to the fullest.
 
-- *Available* is under 90% used, *Nearly used up* is 90% or more or when OMP
-  warns, *Used up* is spent.
-- A line gives the account's fullest limit (5h, 7d or 30d), the percent used and
-  when that limit resets. A model family with its own limit (Fable) gets a line
-  of its own only when that limit is used up.
+- *Available* is under 90% used on both limits, *Nearly used up* is 90% or more
+  or when OMP warns, *Used up* is spent.
+- A line gives the account's weekly or monthly limit: the percent used and when
+  it resets, with a pie that fills as that time nears. The slim bar under the
+  meter is its 5h limit, when one is running. When the 5h limit is what holds
+  the account back, the time is that limit's: `5h back in 2h12m`. A model family
+  with its own limit (Fable) gets a line of its own only when that limit is used
+  up.
 - Click an account to see its other limits and its saved resets.
 - At the foot: signed-out logins and the age of the reading.
 
@@ -61,7 +64,7 @@ tern plugin unlink omp-quota  # remove it and stop polling
 ```
 
 - `quota.luau` runs `omp` and parses its answers.
-- `model.luau` finds each account's fullest limit and its group.
+- `model.luau` finds each account's limits and its group.
 - `widget.luau` and `card.css` draw the bar and the card.
 - `host.luau` schedules the readings.
 

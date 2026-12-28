@@ -132,4 +132,28 @@ same(view().text, "1 used up", "nothing left")
 -- Nothing on the card is a forecast.
 widget.update({ row(1, "available", { used = 0.68, resetsAt = now + 151 * HOUR + 30000 }) }, nil, {})
 same(find("^a%-").text, "resets in 6d7h", "only when it resets")
+
+-- The pie: how much of the window has passed, whatever its length.
+widget.update({ row(1, "available", { resetsAt = now + 42 * HOUR }) }, nil, {})
+same(find("^a%-").chart.marks[1].title, "75% of the 7d window has passed", "the week's pie")
+same(find("^a%-").chart.series[1].value, 0, "no slim bar without a 5h limit")
+
+-- The week leads; the 5h limit is a second mark, and is named when it is why.
+local function beside(used, status, weekUsed, weekStatus)
+	local five = { label = "Claude 5 Hour", limitId = "anthropic:5h", spanMs = 5 * HOUR, used = used, status = status, resetsAt = now + 2 * HOUR + 30000 }
+	widget.update({ row(1, "available", five), row(1, "available", { used = weekUsed or 0.3, status = weekStatus or "ok", resetsAt = now + 60 * HOUR + 30000 }) }, nil, {})
+	return find("^a%-")
+end
+local line = beside(0.4, "ok")
+same(line.label .. " " .. line.text, "30% resets in 2d12h", "the week")
+same(line.meter .. " " .. line.chart.series[1].value, "0.3 0.4", "both amounts")
+line = beside(0.95, "warning")
+same(line.label .. " " .. line.text .. " " .. line.tone, "30% 5h resets in 2h warn", "nearly used up by the 5h limit")
+assert(string.find(line.id, "-short-", 1, true), "the week keeps its calm ink")
+same(line.chart.marks[1].title, "60% of the 5h window has passed", "the pie of the time it shows")
+line = beside(1, "exhausted")
+same(line.text .. " " .. line.tone, "5h back in 2h error", "used up by the 5h limit")
+same(view().text, "1 used up", "and counted so")
+line = beside(1, "exhausted", 1, "exhausted")
+same(line.text, "back in 2d12h", "both used up: the last one back")
 print("widget: ok")

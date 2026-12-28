@@ -14,7 +14,7 @@
 
 /* The card. */
 .wgc[data-widget='omp-quota/usage'] {
-	width: 436px;
+	width: 464px;
 	font-variant-numeric: tabular-nums;
 }
 
@@ -51,7 +51,7 @@
 .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-']) {
 	position: relative;
 	display: grid;
-	grid-template-columns: 12px 112px 22px 1fr 32px 100px 10px;
+	grid-template-columns: 12px 112px 22px 1fr 32px 112px 10px 10px;
 	grid-template-rows: 26px;
 	column-gap: 8px;
 	row-gap: 0;
@@ -101,7 +101,7 @@
 	width: 100%;
 	height: 26px;
 	overflow: hidden;
-	padding: 0 284px 0 26px;
+	padding: 0 312px 0 26px;
 	border-radius: 7px;
 	font-size: 12.5px;
 	font-weight: 500;
@@ -193,6 +193,93 @@
 	--wgc-fill: var(--bad);
 }
 
+/* The short limit sets the tone: only its bar and its time take it. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'][data-id*='-short-'][data-tone] > .wgc-k {
+	color: var(--t1);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'][data-id*='-short-'] > .wgc-plugin-meter[data-level] {
+	--wgc-fill: var(--t3);
+}
+
+/* One chart, two marks: the 5h limit's slim bar under the meter, and the pie
+   beside the time. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-']) > .wgc-plugin-chart {
+	grid-column: 4;
+	grid-row: 1;
+	display: block;
+	height: 26px;
+	pointer-events: none;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-']) > .wgc-plugin-chart > .b {
+	display: none;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-five-'] > .wgc-plugin-meter {
+	transform: translateY(-2px);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-five-'] > .wgc-plugin-chart::before {
+	content: '';
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 16px;
+	height: 2px;
+	border-radius: 999px;
+	background: var(--fill-2);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-five-'] > .wgc-plugin-chart > .b {
+	display: block;
+	position: absolute;
+	left: 0;
+	top: 16px;
+	width: calc(var(--v) * 100%);
+	min-width: 0;
+	max-width: none;
+	height: 2px;
+	min-height: 0;
+	border-radius: 999px;
+	background: var(--t3);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-five-'] > .wgc-plugin-chart > .b[data-tone='warn'] {
+	background: var(--warn-mark, var(--warn));
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-five-'] > .wgc-plugin-chart > .b[data-tone='error'] {
+	background: var(--bad);
+}
+
+/* The pie sits in the column after the time: past the percent (32px), the time
+   (112px) and the gaps between them. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-']) > .wgc-plugin-chart > .mk {
+	--pie: var(--t2);
+	left: calc(100% + 168px);
+	right: auto;
+	top: 8px;
+	bottom: auto;
+	width: 10px;
+	height: 10px;
+	margin: 0;
+	border-radius: 50%;
+	background: conic-gradient(var(--pie) calc(var(--v) * 360deg), var(--fill-4, var(--fill-3)) 0);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-']) > .wgc-plugin-chart > .mk::before {
+	display: none;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-'])[data-tone='warn'] > .wgc-plugin-chart > .mk {
+	--pie: var(--warn-mark, var(--warn));
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-'])[data-tone='error'] > .wgc-plugin-chart > .mk {
+	--pie: var(--bad);
+}
+
 /* An opened account: one quiet plate under its line. */
 .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-expanded'] {
 	border-radius: 7px 7px 0 0;
@@ -221,7 +308,7 @@
 }
 
 .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='d-top'], [data-id^='d-more'], [data-id^='d-none']) > .wgc-plugin-v {
-	grid-column: 2 / 8;
+	grid-column: 2 / 9;
 	text-align: left;
 	color: var(--t3);
 }

@@ -21,7 +21,7 @@ local function same(actual, expected, what)
 	assert(actual == expected, `{what}: expected {expected}, got {actual}`)
 end
 
--- The fullest limit speaks for the account, whatever its length.
+-- The fullest limit sets the state, whatever its length; the longest one leads.
 same(one({ row(1, "7d", 0.68, 151, 168) }).state, "available", "under 90%")
 same(one({ row(1, "5h", 0.2, 1, 5), row(1, "7d", 0.4, 60, 168) }).binding.name, "7d", "the fuller")
 same(one({ row(1, "5h", 0.5, 4, 5), row(1, "7d", 0.4, 151, 168) }).binding.name, "5h", "the fuller, shorter one")
@@ -31,6 +31,13 @@ local spent = one({ row(1, "5h", 1, 2, 5, { status = "exhausted" }), row(1, "7d"
 same(spent.state, "spent", "spent")
 same(spent.backAt, now + 60 * HOUR, "back when the last spent window resets")
 same(one({ row(1, "7d", 0.99, 60, 168), row(1, "5h", 1, 2, 5, { status = "exhausted" }) }).binding.name, "5h", "a spent one before a fuller week")
+
+local both = one({ row(1, "5h", 0.95, 1, 5), row(1, "7d", 0.4, 60, 168), row(1, "fable", 0.99, 60, 168, { tier = "fable" }) })
+same(both.main.name .. " " .. both.short.name .. " " .. both.binding.name, "7d 5h 5h", "the week leads, the 5h limit sets the state")
+same(both.state, "low", "by the 5h limit")
+same(one({ row(1, "7d", 0.4, 60, 168), row(1, "5h", 0.2, 1, 5) }).short.name, "5h", "in any order")
+same(one({ row(1, "7d", 0.4, 60, 168) }).short, nil, "no second mark without a short limit")
+same(one({ row(1, "5h", 0.4, 1, 5) }).main.name, "5h", "a short limit leads when it is the only one")
 
 -- A window that reset after it was read says nothing.
 local past = one({ row(1, "5h", 1, -1, 5, { measuredAt = now - 4 * HOUR, status = "exhausted" }), row(1, "7d", 0.3, 60, 168) })

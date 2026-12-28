@@ -1,0 +1,12 @@
+# The 5h limit beside the weekly one: fine, nearly used up, used up.
+# fixture: short
+size 900 900
+ready
+plugins load @PACKAGE@
+widgets set omp-quota/usage spacer clock
+wait 1500
+shot bar
+widgets card omp-quota/usage
+expect-node ".wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id='foot']"
+wait 500
+shot short

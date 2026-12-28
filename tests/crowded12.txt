@@ -6,6 +6,7 @@ plugins load @PACKAGE@
 widgets set omp-quota/usage spacer clock
 wait 1500
 widgets card omp-quota/usage
+expect-node ".wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id='foot']"
 wait 500
 shot now
 click .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'] > .wgc-plugin-act

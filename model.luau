@@ -1,7 +1,7 @@
 --!strict
 -- How much of each account's quota is used, from the rows `quota` parses: its
--- fullest window, and what that means in a word. Only what OMP reports, no
--- forecast.
+-- longest window, the short one beside it, and what both mean in a word. Only
+-- what OMP reports, no forecast.
 local model = {}
 
 export type Level = "ok" | "warn" | "error" | "unknown"
@@ -28,6 +28,7 @@ export type Window = {
 	tier: string?,
 	used: number?,
 	resetsAt: number?,
+	spanMs: number?,
 	level: Level,
 }
 
@@ -42,7 +43,12 @@ export type Account = {
 	name: string,
 	email: string?,
 	windows: { Window },
-	-- The fullest window; a tiered one only without any other.
+	-- The longest window (7d, 30d), which the account is read by; a tiered one
+	-- only without any other.
+	main: Window?,
+	-- The short window beside it (5h).
+	short: Window?,
+	-- The one of the two that sets the state.
 	binding: Window?,
 	state: State,
 	backAt: number?,
@@ -88,6 +94,7 @@ local function readWindow(row: any, now: number): Window
 		tier = row.tier,
 		used = used,
 		resetsAt = resetsAt,
+		spanMs = spanMs,
 		level = if spent then "error"
 			elseif used == nil or row.status == "unknown" then "unknown"
 			elseif used >= NEARLY_SPENT or row.status == "warning" then "warn"
@@ -95,8 +102,8 @@ local function readWindow(row: any, now: number): Window
 	}
 end
 
--- Which of two windows speaks for the account: a spent one that comes back last,
--- else the fuller one.
+-- Which of two windows sets the state: a spent one that comes back last, else the
+-- fuller one.
 local function binds(a: Window, b: Window): boolean
 	if (a.level == "error") ~= (b.level == "error") then
 		return a.level == "error"
@@ -115,13 +122,22 @@ local function judge(account: Account)
 			names[window.limitId] = window.name
 		end
 	end
-	local binding: Window? = nil
+	local binding: Window?, main: Window?, short: Window? = nil, nil, nil
 	for _, window in account.windows do
-		if window.level ~= "unknown" and not (shared and window.tiered) and (not binding or binds(window, binding)) then
+		if window.level == "unknown" or (shared and window.tiered) then
+			continue
+		end
+		if not binding or binds(window, binding) then
 			binding = window
 		end
+		local span = window.spanMs or 0
+		if not main or span > (main.spanMs or 0) then
+			main, short = window, main or short
+		elseif not short or span < (short.spanMs or 0) then
+			short = window
+		end
 	end
-	account.binding = binding
+	account.binding, account.main, account.short = binding, main, short
 	if binding and account.state ~= "blocked" then
 		account.state = if binding.level == "error" then "spent" elseif binding.level == "warn" then "low" else "available"
 		account.backAt = if account.state == "spent" then binding.resetsAt else nil
@@ -158,6 +174,8 @@ function model.accounts(rows: { any }, now: number): { Account }
 				name = if email then string.match(email, "^[^@]+") or email else "Account " .. row.account,
 				email = email,
 				windows = {},
+				main = nil,
+				short = nil,
 				binding = nil,
 				state = (if row.blocked then "blocked" else "unknown") :: State,
 				backAt = nil,

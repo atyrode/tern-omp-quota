@@ -8,7 +8,7 @@ name=${OMP_QUOTA_FIXTURE:-usage}
 state=${OMP_QUOTA_STATE:-}
 [ -z "$state" ] || echo "$*" >> "$state/calls"
 read_fixture() {
-	exec jq --argjson now "$(date +%s)000" --argjson count "$2" -f "$fixtures/$1.jq" -n
+	jq --argjson now "$(date +%s)000" --argjson count "$2" -f "$fixtures/$1.jq" -n
 }
 case " $* " in
 *" reset "*)
@@ -23,6 +23,13 @@ esac
 case $name in
 loading) sleep 20 ;;
 reset-ok | unconfirmed) read_fixture usage 0 ;;
+# The 5h limit nearly used up on one account and used up on another.
+short)
+	read_fixture usage 0 | jq --argjson now "$(date +%s)000" '
+		def five(used; h): { id: "anthropic:5h", label: "Claude 5 Hour", status: (if used >= 1 then "exhausted" else "warning" end),
+			scope: { shared: true }, window: { durationMs: 18000000, resetsAt: ($now + h * 3600000 + 30000) }, amount: { usedFraction: used } };
+		.reports[2].limits[0] = five(0.94; 0.7) | .reports[3].limits = [five(1; 2.2)] + .reports[3].limits'
+	;;
 # A reading six minutes old; after a refused reset the next one fails.
 stale)
 	if [ -e "$state/fail-next" ]; then

@@ -1,19 +1,33 @@
 #!/bin/sh
-# Unit tests of the data layer: tests/unit.sh. Needs luau; runs no omp.
+# Unit tests: tests/unit.sh. They need luau, run the real modules against a
+# stand-in for Tern's host API, and never call omp.
 set -eu
 root=$(CDPATH= cd -- "${0%/*}/.." && pwd)
 luau-compile --null "$root"/*.luau
 luau "$root/tests/model.luau"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-{
-	cat <<'TERN'
-local calls, payloads, store, broken = {}, {}, {}, false
+cat > "$work/host" <<'TERN'
+local calls, payloads, store, handlers, broken, clock, offered = {}, {}, {}, {}, false, 0, nil
+local later = {}
 local tern = {
 	getenv = function() return nil end,
 	fs = { exists = function() return false end },
-	sha256 = function(text) return "sha:" .. text end,
-	timer = function(_, run) run() end,
+	log = { warn = function() end },
+	now = function() return clock end,
+	on = function(name, handler) handlers[name] = handler end,
+	-- Not an encryption, but nothing of the text is left to read.
+	sha256 = function(text)
+		local a, b = 5381, 52711
+		for index = 1, #text do
+			a = (a * 33 + string.byte(text, index)) % 4294967296
+			b = (b * 31 + string.byte(text, index)) % 4294967296
+		end
+		return string.rep(string.format("%08x%08x", a, b), 4)
+	end,
+	-- Only what is due at once runs.
+	timer = function(ms, run) if ms == 0 then run() else table.insert(later, run) end end,
+	chrome = { refresh = function() end, widget = function(_, spec) offered = spec end },
 	kv = {
 		get = function(key) return store[key] end,
 		set = function(key, value)
@@ -26,10 +40,21 @@ local tern = {
 	end },
 	process = { run = function(argv, _, done) table.insert(calls, { argv = argv, done = done }) end },
 }
-local quota = (function()
+local modules = {}
+local require = function(path) return modules[path] end
 TERN
-	sed 's/^export type/type/' "$root/quota.luau"
-	echo 'end)()'
-	cat "$root/tests/quota.luau"
-} > "$work/quota.luau"
-luau "$work/quota.luau"
+module() {
+	echo "modules['./$1'] = (function()"
+	sed 's/^export type/type/; s/\(quota\|model\)\.\(History\|Outcome\|Account\|Window\|SavedReset\|Reading\)/any/g; /^type [A-Za-z]* = any$/!b' "$root/$1.luau"
+	echo "end)()"
+	echo "local $1 = modules['./$1']"
+}
+for name in quota widget; do
+	{
+		cat "$work/host"
+		module quota
+		[ $name = quota ] || { module model; module widget; }
+		cat "$root/tests/$name.luau"
+	} > "$work/$name.luau"
+	luau "$work/$name.luau"
+done

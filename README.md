@@ -64,7 +64,8 @@ now.
 then runs `omp usage reset` for that reset on the host. The question goes away
 after 15 seconds, or when you close the account or change tab. This plugin never
 uses a reset by itself. When OMP cannot confirm what happened, the card says so
-and does not offer that reset again until a newer reading still lists it.
+and does not offer that reset again until a newer reading shows that nothing
+changed.
 
 ## Install
 
@@ -102,7 +103,7 @@ tests/unit.sh
 tests/render.sh /tmp/omp-quota-shots
 ```
 
-The first checks the data layer and needs `luau`. The second renders every `tests/*.txt` state offscreen, light and dark,
+The first needs `luau` and runs the real modules against a stand-in for Tern. The second renders every `tests/*.txt` state offscreen, light and dark,
 with made-up accounts from `tests/fixtures`. It needs `tern`, `jq` and a Vulkan
 driver (Mesa's software one will do). The stand-in `tests/bin/omp` answers
 instead of the real one and never spends a reset. To render one state:

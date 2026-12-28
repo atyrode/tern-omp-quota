@@ -22,12 +22,12 @@ def account(provider; name; credential; limits; resets):
         expiresAt: iso(hours(72 * 24 - 1)) }] } } end);
 { generatedAt: $now,
   reports: [
-    account("anthropic"; "atlas"; 11; [week(0.96; 49), fable(0; 49)]; 0),
+    account("anthropic"; "harborlab.skylight"; 11; [week(0.96; 49), fable(0; 49)]; 0),
     account("anthropic"; "birch"; 12; [week(0.99; 8.27), fable(0; 8.27)]; 0),
     account("anthropic"; "cedar"; 13; [five(0.01; 4.27), week(0.10; 162), fable(0; 162)]; 0),
     account("anthropic"; "delta"; 14; [week(0.68; 151), fable(0; 151)]; 1),
     account("anthropic"; "ember"; 15; [five(0.43; 3.44), week(0.07; 90), fable(0; 90)]; 2),
-    account("openai-codex"; "fjord"; 16; [month(0.85; 542)]; 0),
+    account("openai-codex"; "fjord.and.meadow"; 16; [month(0.85; 542)]; 0),
     account("openai-codex"; "grove"; 17; [month(1; 519)]; 0) ],
   accountsWithoutUsage: [],
   disabledCredentials: [

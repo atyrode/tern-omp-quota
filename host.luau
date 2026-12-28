@@ -17,28 +17,29 @@ local function refresh()
 		if mine ~= latest then
 			return
 		end
-		widget.update(rows, reason, signedOut)
-		tern.chrome.refresh()
+		-- The next reading is set first: nothing below may stop them.
 		tern.timer(REFRESH_MS, function()
 			if mine == latest then
 				refresh()
 			end
 		end)
+		widget.update(rows, reason, signedOut)
+		tern.chrome.refresh()
 	end)
 end
 
 local function refreshHistory()
 	quota.fetchHistory(function(history)
+		tern.timer(HISTORY_MS, refreshHistory)
 		widget.history(history)
 		tern.chrome.refresh()
-		tern.timer(HISTORY_MS, refreshHistory)
 	end)
 end
 
 local function tick()
+	tern.timer(TICK_MS, tick)
 	widget.rebuild()
 	tern.chrome.refresh()
-	tern.timer(TICK_MS, tick)
 end
 
 widget.register(refresh)

@@ -55,8 +55,18 @@ same(past.windows[1].level, "unknown", "reset since it was read")
 same(one({ row(1, "7d", 0.2, 60, 168), row(1, "extra", 1, 60, 168, { shared = false, status = "exhausted" }) }).state, "ready", "spent extra usage")
 -- An account that only has such a limit is judged on it.
 same(one({ row(1, "cap", 1, 60, 168, { tier = "credits", status = "exhausted" }) }).state, "spent", "only a tier")
--- OMP's own word on a full limit wins.
-same(one({ row(1, "30d", 1, 60, 720, { status = "warning" }) }).state, "low", "full, still served")
+-- OMP's own word on a full limit wins, and nothing is left to estimate.
+local served = one({ row(1, "7d", 1, 60, 168, { status = "warning" }) })
+same(served.state, "low", "full, still served")
+same(served.binding.runsOutAt, nil, "no estimate for a full limit")
+local silent = row(1, "7d", 1, 60, 168)
+silent.status = nil
+same(one({ silent }).state, "spent", "full, and OMP says nothing")
+-- A small lead over the clock is not running out; the soonest to stop binds,
+-- then the fuller.
+same(one({ row(1, "7d", 0.5, 92.4, 168) }).state, "ready", "five points ahead")
+same(one({ row(1, "5h", 0.5, 4, 5), row(1, "7d", 0.68, 151, 168) }).binding.name, "5h", "the soonest to run dry")
+same(one({ row(1, "5h", 0.2, 1, 5), row(1, "7d", 0.4, 60, 168) }).binding.name, "7d", "the fuller")
 same(one({ row(1, "7d", 0.4, 60, 168, { used = false, status = "exhausted" }) }).state, "spent", "exhausted without a figure")
 same(one({ row(1, "7d", 0.1, 60, 168, { blocked = true }) }).state, "blocked", "refused by its organisation")
 same(one({ row(1, "7d", 0.96, 1, 168) }).state, "low", "nearly spent")
@@ -77,6 +87,7 @@ end
 same(one(month, week).state, "running", "month with history")
 same(model.estimate(one(month, week).binding.runsOutAt - now), "about 41h", "month estimate")
 -- A day at least, and only spending since the last reset.
+same(one(month, { { at = now - 6 * DAY, used = 0.84 } }).state, "ready", "month with hardly any spending")
 same(one(month, { { at = now - 20 * HOUR, used = 0.2 } }).state, "ready", "month with less than a day of readings")
 local fresh = { { at = now - 6 * DAY, used = 1 }, { at = now - 2 * DAY, used = 1 }, { at = now - 1.9 * DAY, used = 0 } }
 same(model.estimate(one({ row(1, "30d", 0.4, 542, 720) }, fresh).binding.runsOutAt - now), "about 3d", "month since its reset")
@@ -88,7 +99,7 @@ local function spentOf(readings)
 end
 same(spentOf({ { at = 1, used = 0.9 }, { at = 2, used = 0.1 }, { at = 3, used = 0.3 } }), 30, "spent over a fall")
 same(spentOf({ { at = 1, used = 0.5, resetsAt = 2 }, { at = 3, used = 0.6 } }), 60, "spent over a reset that hides no fall")
-same(spentOf({ { at = 1, used = 0.5 }, { at = 3, used = 0.499 } }), 0, "rounding is no reset")
+same(spentOf({ { at = 1, used = 0.52 }, { at = 3, used = 0.51 } }), 0, "a one-point correction is no reset")
 
 -- A saved reset is a way out only when it lets the account go on.
 local function saved(clears, extra, more)
@@ -103,6 +114,9 @@ same(saved({ "7d", "fable" }).rescue ~= nil, true, "clears the binding window")
 same(table.concat(saved({ "7d", "fable" }).savedResets[1].clears, ","), "7d,Fable", "cleared windows by name")
 same(saved({ "fable" }).rescue, nil, "clears another window")
 same(saved({ "7d" }, { usable = false }).rescue, nil, "not usable now")
+same(one({ row(1, "7d", 1, 60, 168, { status = "exhausted", savedResets = { { id = "a", usable = true, clears = { "7d" } } } }) }).rescue, nil, "no way to use it")
+same(saved({ "7d", "fable" }).savedResets[1].watch.name, "7d", "watches the fullest limit it clears")
+same(saved({ "fable" }).savedResets[1].watch.name, "Fable", "never one it leaves alone")
 same(saved({ "7d" }, { settling = true }).rescue, nil, "maybe already used")
 same(saved({ "7d" }, { expiresAt = now - 1 }).rescue, nil, "expired")
 same(saved({ "7d" }, nil, row(1, "5h", 1, 2, 5, { status = "exhausted" })).rescue, nil, "leaves another spent window")

@@ -10,9 +10,23 @@ type SavedReset = {
 	usable: boolean,
 	clears: { string }?,
 	expiresAt: number?,
+	-- How many times it can still be used.
+	remaining: number,
 	-- Spending it was tried and no later reading says yet whether it went.
 	settling: boolean,
 }
+
+-- What a later reading is compared with to tell whether a reset went: how many
+-- were left, and the fullest limit it clears.
+export type Before = { remaining: number, limitId: string?, used: number?, resetsAt: number? }
+
+-- An attempt to spend a reset. It is over at `settlesAt`; OMP confirmed it when
+-- `sure`.
+type Attempt = Before & { target: string, credit: string, settlesAt: number, sure: boolean }
+
+-- spent: it is gone. refused: it is still there. unknown: it may be gone, so it
+-- is not offered again before a later reading tells.
+export type Outcome = "spent" | "refused" | "unknown"
 
 -- One recorded reading of a limit, oldest first in a history.
 export type Reading = { at: number, used: number, resetsAt: number? }
@@ -189,29 +203,86 @@ local function attemptKey(target: string, creditId: string): string
 	return tern.sha256(target .. ":" .. creditId)
 end
 
--- When each attempt to spend a reset is over, by its mark: a reading taken
--- later says whether it went. Kept on disk, so a reload in the middle of one
--- cannot offer it again.
-local function attempts(): { [string]: number }
+-- Attempts no reading has settled. Kept on disk, so a reload in the middle of
+-- one cannot offer that reset again.
+local function attempts(): { [string]: Attempt }
 	local ok, stored = pcall(tern.kv.get, ATTEMPTS_KEY)
-	local open: { [string]: number } = {}
+	local open: { [string]: Attempt } = {}
 	if ok and type(stored) == "table" then
 		local oldest = os.time() * 1000 - ATTEMPT_KEPT_MS
-		for key, settlesAt in stored do
-			if type(key) == "string" and finiteNumber(settlesAt) and settlesAt > oldest then
-				open[key] = settlesAt
+		for key, attempt in stored do
+			if type(attempt) == "table" and (finiteNumber(attempt.settlesAt) or 0) > oldest then
+				open[key] = attempt
 			end
 		end
 	end
 	return open
 end
 
-local function savedResets(provider: string, details: unknown, target: string?, measuredAt: number?): { SavedReset }
+local function keep(open: { [string]: Attempt }): boolean
+	return (pcall(tern.kv.set, ATTEMPTS_KEY, open))
+end
+
+-- What later readings said of attempts, for the card to tell.
+local verdicts: { [string]: Outcome } = {}
+
+-- Compares an account's reading with the attempts on it. `saved` is nil when
+-- the reading has no list of resets.
+local function settle(target: string, measuredAt: number, saved: { SavedReset }?, limits: { [string]: number })
+	local open = attempts()
+	local changed = false
+	for key, attempt in open do
+		if attempt.target ~= target then
+			continue
+		end
+		local listed: SavedReset? = nil
+		for _, reset in saved or {} do
+			if reset.id == attempt.credit then
+				listed = reset
+			end
+		end
+		local verdict: Outcome = "unknown"
+		if measuredAt > attempt.settlesAt then
+			local used = if attempt.limitId then limits[attempt.limitId] else nil
+			-- OMP can repeat an old list of resets in a new reading, but not an old
+			-- limit. Once that limit has reset by itself, only the list is left.
+			local comparable = used ~= nil and attempt.used ~= nil and measuredAt < (attempt.resetsAt or math.huge)
+			local fell = comparable and (used :: number) < (attempt.used :: number) - 0.02
+			if fell or attempt.sure then
+				verdict = "spent"
+			elseif saved and listed and listed.remaining >= attempt.remaining then
+				verdict = "refused"
+			end
+			if saved and (not listed or listed.remaining < attempt.remaining) then
+				verdict = "spent"
+				open[key] = nil
+				changed = true
+			elseif verdict == "refused" then
+				open[key] = nil
+				changed = true
+			end
+		end
+		if verdict ~= "unknown" then
+			verdicts[key] = verdict
+		end
+		if listed then
+			listed.settling = open[key] ~= nil
+		end
+	end
+	if changed then
+		keep(open)
+	end
+end
+
+function quota.verdict(target: string, creditId: string): Outcome
+	return verdicts[attemptKey(target, creditId)] or "unknown"
+end
+
+local function savedResets(provider: string, details: unknown): { SavedReset }
 	local saved: { SavedReset } = {}
 	if type(details) ~= "table" then
 		return saved
 	end
-	local open = attempts()
 	for _, detail in ipairs(details :: { any }) do
 		local id = if type(detail) == "table" then detail.id else nil
 		-- The id becomes part of a command argument.
@@ -237,7 +308,8 @@ local function savedResets(provider: string, details: unknown, target: string?, 
 				else provider == "openai-codex" and (detail.status == nil or detail.status == "available"),
 			clears = clears,
 			expiresAt = parseExpiry(detail.expiresAt),
-			settling = target ~= nil and (measuredAt or 0) <= (open[attemptKey(target, id)] or -1),
+			remaining = remaining or 1,
+			settling = false,
 		})
 	end
 	return saved
@@ -334,8 +406,16 @@ local function parseUsage(stdout: string): ({ Row }?, string?, { SignedOut }?)
 		local resetTarget = if credentialId and credentialId > 0 and credentialId % 1 == 0
 			then string.format("%s/%d", provider, credentialId) else nil
 		local measuredAt = finiteNumber(report.fetchedAt)
-		local saved = if credits and credits > 0
-			then savedResets(provider, resetCredits.credits, resetTarget, measuredAt) else nil
+		local saved = if credits then savedResets(provider, resetCredits.credits) else nil
+		if resetTarget and measuredAt then
+			local usedBy: { [string]: number } = {}
+			for _, limit in ipairs(if type(report.limits) == "table" then report.limits else {}) do
+				if type(limit) == "table" and type(limit.id) == "string" and type(limit.amount) == "table" then
+					usedBy[limit.id] = finiteNumber(limit.amount.usedFraction) :: any
+				end
+			end
+			settle(resetTarget, measuredAt, saved, usedBy)
+		end
 		local owner = historyOwner(provider, metadata)
 		local blocked = rejected[policyKey(provider, if entry.status then report else metadata)] == true
 
@@ -503,50 +583,47 @@ function quota.fetchHistory(callback: (history: History?) -> ())
 	end)
 end
 
--- spent: it is gone. refused: OMP says that it is still there. unknown: it may
--- be gone, so it is not offered again before a later reading.
-export type Outcome = "spent" | "refused" | "unknown"
-
--- The last line OMP wrote, which says why.
-local function lastLine(text: string): string?
-	local last: string? = nil
-	for line in string.gmatch(text, "[^\r\n]+") do
-		if string.find(line, "%S") then
-			last = string.match(line, "^%s*(.-)%s*$")
-		end
-	end
-	return last
-end
-
 -- Spends one saved reset. This cannot be undone: call it only for a click that
--- confirmed this very reset.
-function quota.spendReset(target: string, creditId: string, callback: (outcome: Outcome, reason: string?) -> ())
+-- confirmed this very reset. The reason is for the card, so it holds none of
+-- OMP's own words, which name accounts.
+function quota.spendReset(target: string, creditId: string, before: Before, callback: (outcome: Outcome, reason: string?) -> ())
 	local key = attemptKey(target, creditId)
-	local function mark(settlesAt: number?): boolean
+	verdicts[key] = nil
+	local function mark(settlesAt: number?, sure: boolean): boolean
 		local open = attempts()
-		open[key] = settlesAt :: any
-		return (pcall(tern.kv.set, ATTEMPTS_KEY, open))
+		open[key] = if settlesAt
+			then {
+				target = target, credit = creditId, settlesAt = settlesAt, sure = sure,
+				remaining = before.remaining, limitId = before.limitId, used = before.used, resetsAt = before.resetsAt,
+			}
+			else nil :: any
+		return keep(open)
 	end
-	if not mark(os.time() * 1000 + SPEND_TIMEOUT_MS) then
+	if not mark(os.time() * 1000 + SPEND_TIMEOUT_MS, false) then
 		tern.timer(0, function()
-			callback("refused", "nothing was used: could not write to disk")
+			callback("refused", "could not write to disk")
 		end)
 		return
 	end
 	run({ "usage", "reset", target .. ":" .. creditId, "--no-extensions" }, SPEND_TIMEOUT_MS, function(exit)
-		local said = if exit then lastLine(exit.stderr) or lastLine(exit.stdout) else nil
-		local lower = string.lower(said or "")
-		if exit and exit.status == 0 and not exit.timed_out then
-			mark(os.time() * 1000)
-			callback("spent", nil)
-		elseif not exit or (not exit.timed_out and exit.status > 0
-			and (string.find(lower, "nothing was spent", 1, true) or string.find(lower, "nothing to reset", 1, true)))
-		then
-			mark(nil)
-			callback("refused", said or failure(exit))
+		if not exit then
+			mark(nil, false)
+			callback("refused", "omp is not installed on this host")
+			return
+		end
+		local said = string.lower(exit.stderr .. exit.stdout)
+		if exit.timed_out or exit.status < 0 then
+			mark(os.time() * 1000, false)
+			callback("unknown")
+		elseif exit.status == 0 then
+			mark(os.time() * 1000, true)
+			callback("spent")
+		elseif string.find(said, "nothing was spent", 1, true) or string.find(said, "nothing to reset", 1, true) then
+			mark(nil, false)
+			callback("refused", "OMP refused it")
 		else
-			mark(os.time() * 1000)
-			callback("unknown", said or failure(exit))
+			mark(os.time() * 1000, false)
+			callback("unknown")
 		end
 	end)
 end

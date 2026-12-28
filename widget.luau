@@ -14,6 +14,8 @@ local MAX_CARD_ROWS = 32
 -- The card folds accounts into counted lines to stay about this tall (px).
 local MAX_CARD_HEIGHT = 640
 local CONFIRM_MS = 15000
+-- "Use it" can land where "Use reset" was: a double click must not reach it.
+local SETTLE_MS = 700
 local MAX_RESET_ROWS = 4
 -- Ready accounts that stay listed until spent ones have folded too.
 local KEPT_READY = 2
@@ -39,8 +41,8 @@ type Button = { id: string, label: string, selected: boolean? }
 -- What a row's button does, kept here so no durable id reaches the card.
 type Action = { account: string, key: string?, target: string?, credit: string? }
 type Spend = { target: string, credit: string }
-type Ask = { target: string, credit: string, row: string, at: number }
-type Result = { outcome: quota.Outcome, reason: string?, account: string, clears: string }
+type Ask = { target: string, credit: string, row: string, at: number, shownAt: number }
+type Result = { outcome: quota.Outcome, reason: string?, account: string, clears: string, target: string, credit: string }
 -- One account's lines on the card, and their height in px.
 type Block = { account: Account, rows: { WidgetCardRow }, height: number, hidden: boolean, group: number }
 
@@ -190,12 +192,14 @@ local function spendable(account: Account, saved: SavedReset, now: number): bool
 		and (not saved.expiresAt or saved.expiresAt > now)
 end
 
+local MAYBE_USED = "This reset may have been used. Waiting for a newer reading."
+
 local function usedWords(result: Result): string
 	return `Reset used: it cleared {result.clears}`
 end
 
 local function refusedWords(result: Result): string
-	return clip(`Reset not used: {result.reason or "omp gave no reason"}`)
+	return `Reset not used: {result.reason or "it is still there"}`
 end
 
 type Entry = { row: WidgetCardRow, actions: { { button: Button, action: Action } }?, height: number }
@@ -224,7 +228,7 @@ local function resetEntry(account: Account, saved: SavedReset, now: number): Ent
 		return { row = { id = id .. "-done", text = usedWords(result) }, height = 24 }
 	elseif saved.settling or unread[key] then
 		return {
-			row = { id = id .. "-done", text = "This reset may have been used. Waiting for a newer reading.", tone = "warn" },
+			row = { id = id .. "-done", text = MAYBE_USED, tone = "warn" },
 			height = 24,
 		}
 	end
@@ -304,16 +308,17 @@ local function detailEntries(account: Account, now: number): { Entry }
 		end
 	end
 	-- A spent reset leaves the reading; its outcome stays until the account
-	-- closes. One that OMP could not confirm was spent if it left too.
+	-- closes.
 	for key, result in results do
 		if result.account == identity(account) and not listed[key] then
-			local refused = result.outcome == "refused"
+			local text, tone = usedWords(result), nil :: string?
+			if result.outcome == "refused" then
+				text, tone = refusedWords(result), "error"
+			elseif result.outcome == "unknown" then
+				text, tone = MAYBE_USED, "warn"
+			end
 			table.insert(entries, {
-				row = {
-					id = "r-" .. hashed(key) .. "-done",
-					text = if refused then refusedWords(result) else usedWords(result),
-					tone = if refused then "error" else nil,
-				},
+				row = { id = "r-" .. hashed(key) .. "-done", text = text, tone = tone },
 				height = 24,
 			})
 		end
@@ -405,25 +410,30 @@ local GROUPS = {
 	{ id = "g-unknown", title = "No reading", states = { unknown = true }, short = "without a reading" },
 }
 
--- Running out: the soonest to stop first. Ready: the most room first. Used up:
--- the first back first.
+local RANK: { [string]: number } = { running = 1, low = 1, ready = 2, spent = 3, blocked = 4, unknown = 5 }
+
+-- By group first. Running out: the soonest to stop. Ready: the most room. Used
+-- up: the first back.
 local function before(a: Account, b: Account): boolean
+	local rank = RANK[a.state]
+	if rank ~= RANK[b.state] then
+		return rank < RANK[b.state]
+	end
 	local x, y = a.binding, b.binding
-	if x and y then
-		if a.state == "spent" then
-			local back, other = a.backAt or math.huge, b.backAt or math.huge
-			if back ~= other then
-				return back < other
+	if x and y and rank <= 3 then
+		local first, second
+		if rank == 3 then
+			first, second = a.backAt or math.huge, b.backAt or math.huge
+		elseif rank == 2 then
+			first, second = x.used or 0, y.used or 0
+		else
+			first, second = x.runsOutAt or math.huge, y.runsOutAt or math.huge
+			if first == second then
+				first, second = -(x.used or 0), -(y.used or 0)
 			end
-		elseif a.state ~= "ready" then
-			local dry, other = x.runsOutAt or math.huge, y.runsOutAt or math.huge
-			if dry ~= other then
-				return dry < other
-			elseif x.used ~= y.used then
-				return (x.used or 0) > (y.used or 0)
-			end
-		elseif x.used ~= y.used then
-			return (x.used or 0) < (y.used or 0)
+		end
+		if first ~= second then
+			return first < second
 		end
 	end
 	return a.name < b.name
@@ -883,7 +893,9 @@ local function barView(accounts: { Account }, found: Answer, now: number, card: 
 	if pinnedKey then
 		for _, account in accounts do
 			local binding = account.binding
-			if isPinned(account) and binding and binding.used then
+			if isPinned(account) and account.state == "blocked" then
+				return { text = `{account.name} · refused by its organisation`, tone = "muted", card = card }
+			elseif isPinned(account) and binding and binding.used then
 				local provider = PROVIDERS[account.provider]
 				local tone = rowTone(binding)
 				return {
@@ -1001,14 +1013,21 @@ local function leave()
 	end
 end
 
-local function spend(target: string, credit: string, account: string, clears: string)
+local function spend(target: string, saved: SavedReset, account: string)
+	local credit, clears = saved.id, clearsWords(saved)
+	local watch = saved.watch
 	busy = { target = target, credit = credit }
 	local key = spendKey(target, credit)
 	results[key] = nil
 	redraw()
-	quota.spendReset(target, credit, function(outcome, reason)
+	quota.spendReset(target, credit, {
+		remaining = saved.remaining,
+		limitId = watch and watch.limitId,
+		used = watch and watch.used,
+		resetsAt = watch and watch.resetsAt,
+	}, function(outcome, reason)
 		busy = nil
-		results[key] = { outcome = outcome, reason = reason, account = account, clears = clears }
+		results[key] = { outcome = outcome, reason = reason, account = account, clears = clears, target = target, credit = credit }
 		if outcome ~= "refused" then
 			unread[key] = true
 		end
@@ -1069,6 +1088,7 @@ local function onAction(event: WidgetActionEvent): boolean
 				credit = credit,
 				row = `r-{hashed(spendKey(target, credit))}-ask{hashed(tostring(tern.now()) .. tostring(math.random()))}`,
 				at = now,
+				shownAt = tern.now(),
 			}
 			asking = ask
 			results[spendKey(target, credit)] = nil
@@ -1082,8 +1102,11 @@ local function onAction(event: WidgetActionEvent): boolean
 			and (event.row == asking.row or event.row == asking.row .. "-last")
 			and asking.target == target and asking.credit == credit
 		then
+			if tern.now() - asking.shownAt < SETTLE_MS then
+				return true
+			end
 			asking = nil
-			spend(target, credit, identity(account), clearsWords(saved))
+			spend(target, saved, identity(account))
 			return true
 		else
 			return false
@@ -1120,6 +1143,12 @@ function widget.update(reported: { any }?, reason: string?, reportedSignedOut: {
 		readAt = os.time() * 1000
 		failure = nil
 		unread = {}
+		-- A later reading can tell what OMP could not.
+		for _, result in results do
+			if result.outcome == "unknown" then
+				result.outcome = quota.verdict(result.target, result.credit)
+			end
+		end
 	else
 		failure = reason or "OMP returned no usage."
 	end

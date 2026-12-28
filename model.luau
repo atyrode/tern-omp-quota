@@ -11,7 +11,10 @@ export type SavedReset = {
 	-- The windows it clears by name; nil when the provider does not say.
 	clears: { string }?,
 	expiresAt: number?,
+	remaining: number,
 	settling: boolean,
+	-- The fullest limit it clears, which tells later whether it was used.
+	watch: Window?,
 }
 
 export type Reading = { at: number, used: number, resetsAt: number? }
@@ -67,8 +70,9 @@ local DAY = 24 * HOUR
 -- As Tern's own usage card: a monthly window's start is nominal, so its pace
 -- comes from recorded readings, and a window that has barely begun has none.
 local LONGEST_PACED = 28 * DAY
--- A limit only ever rises until it resets; less than this is rounding.
-local ROUNDING = 0.005
+-- A limit only ever rises until it resets; less than this is a correction, as
+-- readings are whole percents.
+local ROUNDING = 0.02
 local SETTLED = 0.05
 local TOLERANCE = 0.05
 local NEARLY_SPENT = 0.9
@@ -149,7 +153,7 @@ local function readWindow(row: any, now: number, readings: { Reading }?): Window
 		-- A reset in the middle of the window starts the pace again.
 		began = readings and lastReset(readings, began, measured) or began
 		elapsed = math.clamp((now - began) / (resetsAt - began), 0, 1)
-		if used and used > 0 and not spent and measured < resetsAt then
+		if used and used > 0 and used < 1 and not spent and measured < resetsAt then
 			local dry: number? = nil
 			if spanMs >= LONGEST_PACED then
 				dry = monthlyPace(used, readings, measured)
@@ -233,6 +237,14 @@ local function judge(account: Account, now: number)
 
 	for _, saved in account.savedResets do
 		local clears = saved.clears
+		for _, window in account.windows do
+			local watch = saved.watch
+			if window.used and window.limitId and (not clears or table.find(clears, window.limitId))
+				and (not watch or window.used > (watch.used or 0))
+			then
+				saved.watch = window
+			end
+		end
 		if not clears then
 			continue
 		end
@@ -283,6 +295,7 @@ function model.accounts(rows: { any }, now: number, readings: ((row: any) -> { R
 					usable = saved.usable,
 					clears = if saved.clears then table.clone(saved.clears) else nil,
 					expiresAt = saved.expiresAt,
+					remaining = saved.remaining or 1,
 					settling = saved.settling == true,
 				})
 			end

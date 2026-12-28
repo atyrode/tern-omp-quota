@@ -68,6 +68,19 @@ local function scan(value)
 end
 scan(view())
 
+-- A saved reset shows on the line while it can be used, and opens the account.
+local function mark()
+	return find("^a%-").actions[2]
+end
+same(mark().label, "1 saved reset", "a reset to use")
+click(find("^a%-"), "saved")
+same(find("^r%-"), nil, "the mark closes the opened account")
+click(find("^a%-"), "saved")
+same(find("^r%-").actions[1].id, "ask", "and opens it")
+widget.update({ row(1, "spent", { savedResets = { { id = "secret-credit", usable = false, remaining = 1, settling = false } } }) }, nil, {})
+same(mark(), nil, "none that can be used now")
+widget.update({ row(1, "spent") }, nil, {})
+
 -- One confirmed click spends once; a double click on the first button does not.
 local ask = find("^r%-")
 same(ask.actions[1].id, "ask", "offers the reset")
@@ -94,6 +107,7 @@ click(find("%-ask"), "use")
 table.remove(calls, 1).done({ status = -1, stdout = "", stderr = "", timed_out = true })
 same(find("%-done").text, "This reset may have been used. Waiting for a newer reading.", "unconfirmed")
 same(find("%-done").actions, nil, "not offered")
+same(mark(), nil, "nor marked")
 widget.update(nil, "omp timed out")
 same(find("%-done").actions, nil, "nor after a failed reading")
 

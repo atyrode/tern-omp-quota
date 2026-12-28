@@ -24,6 +24,7 @@ account, from the emptiest to the fullest.
 - A blue sign marks quota about to be lost: the weekly or monthly limit is in the
   last 15% of its window and at least 30% is unused. Rest the pointer on it, or
   open the account, to read how much and when.
+- A small arrow after the name means that a saved reset can be used now.
 - Click an account to see its other limits and its saved resets.
 - At the foot: signed-out logins and the age of the reading.
 

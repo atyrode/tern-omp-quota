@@ -1,0 +1,42 @@
+#!/bin/sh
+# Stand-in for `omp` in offscreen renders: made-up accounts, resets relative to
+# now. It never runs the real one, so no reset is ever spent.
+set -eu
+here=$(CDPATH= cd -- "${0%/*}" && pwd)
+fixtures=$here/../fixtures
+name=${OMP_QUOTA_FIXTURE:-usage}
+state=${OMP_QUOTA_STATE:-}
+[ -z "$state" ] || echo "$*" >> "$state/calls"
+read_fixture() {
+	exec jq --argjson now "$(date +%s)000" --argjson count "$2" -f "$fixtures/$1.jq" -n
+}
+case " $* " in
+*" reset "*)
+	# "reset-ok" pretends it worked, to show that outcome; anything else refuses.
+	[ "$name" = reset-ok ] && exit 0
+	[ "$name" != stale ] || : > "$state/fail-next"
+	[ "$name" != unconfirmed ] || { echo "Couldn't confirm whether the reset applied" >&2; exit 1; }
+	echo "This is a stand-in: nothing was spent" >&2
+	exit 3
+	;;
+*" --history "*)
+	case $name in
+	crowded*) read_fixture crowded-history "${name#crowded}" ;;
+	*) read_fixture history 0 ;;
+	esac
+	;;
+esac
+case $name in
+loading) sleep 20 ;;
+reset-ok | unconfirmed) read_fixture usage 0 ;;
+# A reading six minutes old; after a refused reset the next one fails.
+stale)
+	if [ -e "$state/fail-next" ]; then
+		rm "$state/fail-next"
+		exit 1
+	fi
+	jq --argjson now "$(date +%s)000" -f "$fixtures/usage.jq" -n | exec jq '.reports[].fetchedAt -= 360000'
+	;;
+crowded*) read_fixture crowded "${name#crowded}" ;;
+*) read_fixture "$name" 0 ;;
+esac

@@ -1,96 +1,521 @@
-/* Only a pinned account with a reported value has a single quota meter. */
-.wg[data-widget='omp-quota/usage']:is([data-tone='overview'], [data-tone='muted']) > .wg-bar {
+/* The bar. Calm ink; only the icon turns when something is about to stop. */
+.wg[data-widget='omp-quota/usage']:not([data-tone^='pinned']) > .wg-bar {
 	display: none;
 }
 
-/* Match the native usage window's 18px stack inside the 20px widget. */
-.wg[data-widget='omp-quota/usage'][data-tone^='pinned-']:not(.blank):has(> .wg-bar:not(.none)) {
+.wg[data-widget='omp-quota/usage'] > .wg-v {
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.wg[data-widget='omp-quota/usage'][data-tone='stopping'] > .wg-ico {
+	color: var(--warn);
+}
+
+.wg[data-widget='omp-quota/usage'][data-tone='empty'] > .wg-ico {
+	color: var(--bad);
+}
+
+/* The pinned account: Tern's own usage stack of text over a 2px meter. */
+.wg[data-widget='omp-quota/usage'][data-tone^='pinned']:has(> .wg-bar) {
 	display: inline-grid;
-	grid-template-columns: auto;
+	grid-template-columns: auto auto;
 	grid-template-rows: 14px 2px;
 	align-content: center;
 	gap: 2px 6px;
 }
 
-.wg[data-widget='omp-quota/usage'][data-tone^='pinned-']:has(> .wg-bar:not(.none)):has(> .wg-ico:not(.none)) {
-	grid-template-columns: auto auto;
-}
-
-.wg[data-widget='omp-quota/usage'][data-tone^='pinned-']:has(> .wg-bar:not(.none)) > .wg-ico {
+.wg[data-widget='omp-quota/usage'][data-tone^='pinned']:has(> .wg-bar) > .wg-ico {
 	grid-column: 1;
 	grid-row: 1 / 3;
+	align-self: center;
 }
 
-.wg[data-widget='omp-quota/usage'][data-tone^='pinned-']:has(> .wg-bar:not(.none)) > .wg-ico svg {
-	width: 13px;
-	height: 13px;
-}
-
-.wg[data-widget='omp-quota/usage'][data-tone^='pinned-'] > .wg-v {
+.wg[data-widget='omp-quota/usage'][data-tone^='pinned']:has(> .wg-bar) > .wg-v {
+	grid-column: 2;
 	grid-row: 1;
 	line-height: 14px;
-	white-space: pre;
 }
 
-.wg[data-widget='omp-quota/usage'][data-tone^='pinned-'] > .wg-bar {
+.wg[data-widget='omp-quota/usage'][data-tone^='pinned']:has(> .wg-bar) > .wg-bar {
+	grid-column: 2;
 	grid-row: 2;
 	width: auto;
 	height: 2px;
 }
 
-.wg[data-widget='omp-quota/usage'][data-tone^='pinned-']:has(> .wg-ico:not(.none)) > :is(.wg-v, .wg-bar) {
-	grid-column: 2;
-}
-
-.wg[data-widget='omp-quota/usage']:where([data-tone^='pinned-anthropic']) {
-	--omp-quota-provider-label: 'Anth.  ';
-	--wg-fill: color-mix(in srgb, var(--warn) 72%, var(--bad));
-}
-
-.wg[data-widget='omp-quota/usage']:where([data-tone^='pinned-openai-codex']) {
-	--omp-quota-provider-label: 'OAI.  ';
-	--wg-fill: var(--accent);
-}
-
-.wg[data-widget='omp-quota/usage']:where([data-tone^='pinned-'][data-tone$='-warn']) {
+.wg[data-widget='omp-quota/usage'][data-tone='pinned-warn'] {
 	--wg-fill: var(--warn);
-	color: var(--warn);
+	color: var(--warn-ink);
 }
 
-.wg[data-widget='omp-quota/usage']:where([data-tone^='pinned-'][data-tone$='-error']) {
+.wg[data-widget='omp-quota/usage'][data-tone='pinned-error'] {
 	--wg-fill: var(--bad);
-	color: var(--bad);
+	color: var(--bad-ink);
 }
 
-.wg[data-widget='omp-quota/usage'][data-tone^='pinned-']:not(:has(> .wg-ico svg)) > .wg-v::before {
-	content: var(--omp-quota-provider-label);
-	display: inline;
-	height: auto;
-	overflow: visible;
-	visibility: visible;
-}
-
+/* The card. */
 .wgc[data-widget='omp-quota/usage'] {
-	width: 370px;
+	width: 436px;
+	font-variant-numeric: tabular-nums;
 }
 
-/* Standard 8px inset plus one 22px quota row. */
-.wgc[data-widget='omp-quota/usage'] .wgc-plugin-rows {
-	padding-bottom: 30px;
+/* The answer. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id='head'], [data-id='sub'], [data-id='rescue'], [data-id='stale']) {
+	min-height: 18px;
+	line-height: 18px;
 }
 
-.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:not(.bare) {
-	padding: 0 18px;
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id='head'] {
+	min-height: 22px;
+	line-height: 22px;
 }
 
-.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row > .wgc-k {
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id='head'] > .wgc-plugin-v {
+	font-size: 15px;
+	font-weight: 600;
+	letter-spacing: -0.012em;
+	color: var(--t1);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-sec:has(> [data-id='head']) {
+	padding-top: 9px;
+	padding-bottom: 8px;
+}
+
+/* Group headings. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row.wgc-sh {
+	line-height: 16px;
+	margin-bottom: 2px;
+}
+
+/* One account, one line: mark, name, window, meter, used, time, disclosure. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-']) {
+	position: relative;
+	display: grid;
+	grid-template-columns: 12px 112px 22px 1fr 32px 100px 10px;
+	grid-template-rows: 26px;
+	column-gap: 8px;
+	row-gap: 0;
+	align-items: center;
+	margin: 0 -6px;
+	padding: 0 6px;
+	border-radius: 7px;
+	line-height: 26px;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-']) > .wgc-k {
+	grid-column: 5;
+	grid-row: 1;
+	max-width: none;
+	overflow: visible;
+	justify-self: end;
+	font-size: 12px;
+	color: var(--t1);
+	pointer-events: none;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-']) > .wgc-plugin-v {
+	grid-column: 6;
+	grid-row: 1;
+	font-size: 12px;
 	color: var(--t2);
-	font-weight: 550;
+	pointer-events: none;
 }
 
-/* Extend the OpenAI section rule across the card's 12px content inset. */
-.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row.bare[data-tone='accent']:not(:first-child) {
-	margin: 4px -12px 0;
-	padding: 4px 12px 0;
-	border-top: 1px solid var(--l2);
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-'])[data-tone='warn'] > :is(.wgc-k, .wgc-plugin-v) {
+	color: var(--warn-ink);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-'])[data-tone='error'] > :is(.wgc-k, .wgc-plugin-v) {
+	color: var(--bad-ink);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-'])[data-tone='muted'] > :is(.wgc-k, .wgc-plugin-v) {
+	color: var(--t3);
+}
+
+/* The whole line opens the account; its button's label is the name. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'] > .wgc-plugin-act {
+	position: absolute;
+	inset: 0;
+	display: block;
+	width: 100%;
+	height: 26px;
+	overflow: hidden;
+	padding: 0 284px 0 26px;
+	border-radius: 7px;
+	font-size: 12.5px;
+	font-weight: 500;
+	line-height: 26px;
+	text-align: left;
+	text-overflow: ellipsis;
+	color: var(--t1);
+	background: transparent;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'] > .wgc-plugin-act:hover {
+	background: var(--fill-1);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'] > .wgc-plugin-act::after {
+	content: '';
+	position: absolute;
+	right: 6px;
+	top: 8px;
+	width: 10px;
+	height: 10px;
+	background: var(--t4);
+	mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M6 3.5l4.5 4.5L6 12.5'/></svg>");
+	mask-size: contain;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'][data-id$='-pin'] > .wgc-plugin-act::after {
+	background: var(--t2);
+	mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.45' stroke-linecap='round' stroke-linejoin='round'><path d='M8 11.333v3.333'/><path d='M6 7.173a1.333 1.333 0 0 1 -0.74 1.193l-1.187 0.6A1.333 1.333 0 0 0 3.333 10.16V10.667a0.667 0.667 0 0 0 0.667 0.667h8a0.667 0.667 0 0 0 0.667 -0.667v-0.507a1.333 1.333 0 0 0 -0.74 -1.193l-1.187 -0.6A1.333 1.333 0 0 1 10 7.173V4.667a0.667 0.667 0 0 1 0.667 -0.667 1.333 1.333 0 0 0 0 -2.667H5.333a1.333 1.333 0 0 0 0 2.667 0.667 0.667 0 0 1 0.667 0.667z'/></svg>");
+}
+
+/* Provider: a quiet mark. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-']::before {
+	content: '';
+	grid-column: 1;
+	grid-row: 1;
+	justify-self: center;
+	width: 11px;
+	height: 11px;
+	background: var(--t3);
+	mask-size: contain;
+	mask-position: center;
+	mask-repeat: no-repeat;
+	pointer-events: none;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-anthropic']::before {
+	mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z'/></svg>");
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-openai']::before {
+	mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill-rule='evenodd'><path d='M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z'/></svg>");
+}
+
+/* Which window the line speaks for, as its own column. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-'])::after {
+	grid-column: 3;
+	grid-row: 1;
+	font-size: 11.5px;
+	color: var(--t3);
+	pointer-events: none;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-w5h-']::after {
+	content: '5h';
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-w7d-']::after {
+	content: '7d';
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-w30d-']::after {
+	content: '30d';
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-wfable-']::after {
+	content: 'Fable';
+}
+
+/* The meter: the chart's one bar laid down, its mark the time gone by. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-']) > .wgc-plugin-chart {
+	grid-column: 4;
+	grid-row: 1;
+	display: block;
+	position: relative;
+	height: 4px;
+	border-radius: 999px;
+	background: var(--fill-3);
+	pointer-events: none;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-']) > .wgc-plugin-chart > .b {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: calc(var(--v) * 100%);
+	min-width: 0;
+	max-width: none;
+	min-height: 0;
+	height: 4px;
+	border-radius: 999px;
+	background: var(--t3);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-']) > .wgc-plugin-chart > .b[data-tone='warn'] {
+	background: var(--warn-mark, var(--warn));
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-']) > .wgc-plugin-chart > .b[data-tone='error'] {
+	background: var(--bad);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-']) > .wgc-plugin-chart > .mk {
+	position: absolute;
+	left: calc(var(--v) * 100% - 1px);
+	right: auto;
+	top: -3px;
+	bottom: auto;
+	width: 2px;
+	height: 10px;
+	margin: 0;
+	border-radius: 1px;
+	background: var(--t2);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-']) > .wgc-plugin-chart > .mk::before {
+	display: none;
+}
+
+/* An opened account: one quiet plate under its line. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-expanded'] {
+	border-radius: 7px 7px 0 0;
+	background: var(--fill-1);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-expanded'] > .wgc-plugin-act {
+	border-radius: 7px 7px 0 0;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id$='-expanded'] > .wgc-plugin-act::after {
+	transform: rotate(90deg);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='d-'] {
+	grid-template-rows: 24px;
+	border-radius: 0;
+	line-height: 24px;
+	background: var(--fill-1);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='d-w']::after {
+	grid-column: 2 / 4;
+	justify-self: start;
+	color: var(--t2);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='d-top'], [data-id^='d-more'], [data-id^='d-none']) > .wgc-plugin-v {
+	grid-column: 2 / 8;
+	text-align: left;
+	color: var(--t3);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='d-top']:has(> .wgc-plugin-act) > .wgc-plugin-v {
+	grid-column: 2 / 5;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='d-top'] > .wgc-plugin-act {
+	position: absolute;
+	right: 6px;
+	top: 2px;
+}
+
+/* Saved resets: what each clears, and the button that spends it. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='r-'] {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	column-gap: 6px;
+	row-gap: 0;
+	min-height: 24px;
+	margin: 0 -6px;
+	padding: 0 6px 0 26px;
+	line-height: 24px;
+	background: var(--fill-1);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='r-'] > .wgc-plugin-v {
+	flex: 1 1 0;
+	min-width: 0;
+	text-align: left;
+	font-size: 12px;
+	color: var(--t2);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='r-'][data-tone='muted'] > .wgc-plugin-v {
+	color: var(--t3);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='r-'][data-tone='error'] > .wgc-plugin-v {
+	color: var(--bad-ink);
+}
+
+/* The confirmation: the warning on its own line, the buttons under it. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-ask'] {
+	min-height: 52px;
+	background: var(--warn-tint, var(--fill-2));
+	box-shadow: inset 2px 0 0 var(--warn);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-ask'] > .wgc-plugin-v {
+	flex: 1 0 100%;
+	line-height: 26px;
+	font-weight: 550;
+	color: var(--warn-ink);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='d-top'], [data-id^='r-']) > .wgc-plugin-act {
+	height: 20px;
+	line-height: 20px;
+	color: var(--t1);
+	background: var(--fill-2);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-ask'] > .wgc-plugin-act {
+	margin-bottom: 4px;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='d-top'], [data-id^='r-']) > .wgc-plugin-act:hover {
+	background: var(--fill-3);
+}
+
+/* The opened account's plate closes under its last line. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='d-'], [data-id^='r-'])[data-id$='-last'] {
+	margin-bottom: 4px;
+	padding-bottom: 4px;
+	border-radius: 0 0 7px 7px;
+}
+
+/* A model family's spent limit, under its account. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='t-'] {
+	grid-template-rows: 22px;
+	line-height: 22px;
+}
+
+/* Accounts folded away, counted. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='fold-'], [data-id^='w-fold'], [data-id='w-unmatched'], [data-id='w-empty']) {
+	min-height: 22px;
+	line-height: 22px;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='fold-'], [data-id^='w-fold'], [data-id='w-unmatched'], [data-id='w-empty']) > .wgc-plugin-v {
+	font-size: 12px;
+	color: var(--t3);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='fold-'] {
+	padding-left: 20px;
+}
+
+/* Tabs: Tern's segmented control under the answer. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id='tabs'] {
+	margin-top: 8px;
+}
+
+/* Past week: a day per column, one scale per section. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id='days'], [data-id^='w-total'], [data-id^='w-acct']) {
+	display: grid;
+	grid-template-columns: 112px 1fr 66px;
+	column-gap: 10px;
+	row-gap: 0;
+	align-items: end;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='w-total'], [data-id^='w-acct']) > .wgc-k {
+	grid-column: 1;
+	grid-row: 1;
+	max-width: none;
+	font-size: 12px;
+	color: var(--t2);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='w-total'], [data-id^='w-acct']) > .wgc-plugin-v {
+	grid-column: 3;
+	grid-row: 1;
+	font-size: 12px;
+	text-align: right;
+	color: var(--t2);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id='days'], [data-id^='w-total'], [data-id^='w-acct']) > .wgc-plugin-chart {
+	grid-column: 2;
+	grid-row: 1;
+	gap: 6px;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id='days'], [data-id^='w-total'], [data-id^='w-acct']) .b {
+	flex: 1 1 0;
+	min-width: 0;
+	max-width: none;
+	border-radius: 2px 2px 0 0;
+	background: var(--t3);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id='days'] {
+	min-height: 16px;
+	margin-top: 8px;
+}
+
+/* The row's text is a placeholder: the chart carries the day names. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id='days'] > .wgc-plugin-v {
+	display: none;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id='days'] > .wgc-plugin-chart {
+	height: 16px;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id='days'] .b {
+	height: 16px;
+	background: transparent;
+	font: 11px/16px var(--sans);
+	text-align: center;
+	white-space: nowrap;
+	color: var(--t3);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id='days'] .b::after {
+	content: attr(title);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id='days'] .b:last-child {
+	font-weight: 600;
+	color: var(--t1);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='w-total'] {
+	min-height: 40px;
+	margin-bottom: 2px;
+	padding-bottom: 4px;
+	border-bottom: 1px solid var(--l1);
+	line-height: 16px;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='w-total'] > .wgc-plugin-chart {
+	height: 36px;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='w-total'] .b {
+	background: var(--t2);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='w-acct'] {
+	min-height: 20px;
+	line-height: 14px;
+	padding-bottom: 0;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='w-acct'] > .wgc-plugin-chart {
+	height: 14px;
+}
+
+/* Signed-out logins and the reading's age, last and quiet. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id='foot'] {
+	margin-bottom: 0;
+	font-weight: 400;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id='foot'][data-tone='warn'] {
+	color: var(--warn-ink);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='d-end'] > .wgc-plugin-v {
+	grid-column: 2 / 8;
 }

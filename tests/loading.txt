@@ -1,0 +1,11 @@
+# Before the first reading.
+# fixture: loading
+size 900 900
+ready
+plugins load @PACKAGE@
+widgets set omp-quota/usage spacer clock
+wait 1500
+shot bar
+widgets card omp-quota/usage
+wait 500
+shot loading

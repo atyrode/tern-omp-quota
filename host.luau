@@ -3,14 +3,45 @@ local quota = require('./quota')
 local widget = require('./widget')
 
 local REFRESH_MS = 120000
+local HISTORY_MS = 900000
+-- Countdowns and the reading's age move between readings.
+local TICK_MS = 60000
+
+-- Only the latest reading asked for counts and schedules the next one.
+local latest = 0
 
 local function refresh()
-	quota.fetch(function(rows)
-		widget.update(rows)
+	latest += 1
+	local mine = latest
+	quota.fetch(function(rows, reason, signedOut)
+		if mine ~= latest then
+			return
+		end
+		widget.update(rows, reason, signedOut)
 		tern.chrome.refresh()
-		tern.timer(REFRESH_MS, refresh)
+		tern.timer(REFRESH_MS, function()
+			if mine == latest then
+				refresh()
+			end
+		end)
 	end)
 end
 
-widget.register()
+local function refreshHistory()
+	quota.fetchHistory(function(history)
+		widget.history(history)
+		tern.chrome.refresh()
+		tern.timer(HISTORY_MS, refreshHistory)
+	end)
+end
+
+local function tick()
+	widget.rebuild()
+	tern.chrome.refresh()
+	tern.timer(TICK_MS, tick)
+end
+
+widget.register(refresh)
 tern.timer(0, refresh)
+tern.timer(0, refreshHistory)
+tern.timer(TICK_MS, tick)

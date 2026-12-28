@@ -1,0 +1,21 @@
+# 12 accounts and seven signed-out logins: now, one opened, the past week.
+# fixture: crowded12
+size 900 900
+ready
+plugins load @PACKAGE@
+widgets set omp-quota/usage spacer clock
+wait 1500
+widgets card omp-quota/usage
+wait 500
+shot now
+click .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'] > .wgc-plugin-act
+shot settle
+wait 1500
+shot open
+click .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'] > .wgc-plugin-act
+shot settle
+wait 1500
+click .wgc[data-widget='omp-quota/usage'] .wgc-plugin-tabs button:nth-child(2)
+shot settle
+wait 1500
+shot week

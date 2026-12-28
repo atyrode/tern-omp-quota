@@ -1,4 +1,4 @@
-# An opened account, then pinned to the bar.
+# An account pinned to the bar, then its card closed again.
 size 900 900
 ready
 plugins load @PACKAGE@
@@ -7,8 +7,12 @@ wait 1500
 widgets card omp-quota/usage
 wait 500
 click .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'] > .wgc-plugin-act
-wait 800
-shot detail
+shot settle
+wait 1500
 click .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='d-top'] > .wgc-plugin-act
-wait 800
+shot settle
+wait 1500
+click .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'] > .wgc-plugin-act
+shot settle
+wait 1500
 shot pinned

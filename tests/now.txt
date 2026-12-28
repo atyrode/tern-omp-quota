@@ -1,4 +1,4 @@
-# The widget and its open card.
+# The bar and the open card.
 size 900 900
 ready
 plugins load @PACKAGE@
@@ -7,4 +7,4 @@ wait 1500
 shot bar
 widgets card omp-quota/usage
 wait 500
-shot card
+shot now

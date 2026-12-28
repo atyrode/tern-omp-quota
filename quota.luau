@@ -1,5 +1,17 @@
 local quota = {}
 
+-- A banked reset: which limits it clears (nil when the provider does not say).
+type SavedReset = {
+	id: string,
+	usable: boolean,
+	clears: { string }?,
+	expiresAt: number?,
+}
+
+-- One recorded reading of a limit, oldest first in a history.
+export type Reading = { at: number, used: number }
+export type History = { [string]: { Reading } }
+
 type Row = {
 	provider: string,
 	account: number,
@@ -10,8 +22,11 @@ type Row = {
 	resetsAt: number?,
 	credits: number?,
 	creditExpiries: { number }?,
-	redeemable: number?,
+	savedResets: { SavedReset }?,
+	-- What `omp usage reset` takes to spend one of this account's resets.
+	resetTarget: string?,
 	status: string?,
+	limitId: string?,
 	tier: string?,
 	spanMs: number?,
 	measuredAt: number?,
@@ -191,6 +206,41 @@ local function parseCreditExpiries(provider: string, details: { unknown }): { nu
 	return expiries
 end
 
+local function savedResets(provider: string, details: unknown): { SavedReset }
+	local saved: { SavedReset } = {}
+	if type(details) ~= "table" then
+		return saved
+	end
+	for _, detail in ipairs(details :: { any }) do
+		local id = if type(detail) == "table" then detail.id else nil
+		-- The id becomes part of a command argument.
+		if type(id) ~= "string" or not string.match(id, "^[%w][%w_.%-]*$") or #id > 128 then
+			continue
+		end
+		local remaining = finiteNumber(detail.remainingCount)
+		if (remaining and remaining < 1) or detail.status == "redeemed" or detail.status == "expired" then
+			continue
+		end
+		local clears: { string }? = nil
+		if type(detail.clears) == "table" then
+			clears = {}
+			for _, limitId in ipairs(detail.clears) do
+				if type(limitId) == "string" then
+					table.insert(clears :: { string }, limitId)
+				end
+			end
+		end
+		table.insert(saved, {
+			id = id,
+			usable = if type(detail.usable) == "boolean" then detail.usable
+				else provider == "openai-codex" and (detail.status == nil or detail.status == "available"),
+			clears = clears,
+			expiresAt = parseExpiry(detail.expiresAt),
+		})
+	end
+	return saved
+end
+
 local function parseUsage(stdout: string): ({ Row }?, string?, { SignedOut }?)
 	if not string.find(stdout, "%S") then
 		return nil, "OMP returned no usage data."
@@ -247,7 +297,10 @@ local function parseUsage(stdout: string): ({ Row }?, string?, { SignedOut }?)
 		if credits and (credits < 0 or credits % 1 ~= 0) then
 			credits = nil
 		end
-		local redeemable = if credits then finiteNumber(resetCredits.redeemableCount) else nil
+		local saved = if credits and credits > 0 then savedResets(provider, resetCredits.credits) else nil
+		local credentialId = if type(report.metadata) == "table" then finiteNumber(report.metadata.credentialId) else nil
+		local resetTarget = if credentialId and credentialId > 0 and credentialId % 1 == 0
+			then string.format("%s/%d", provider, credentialId) else nil
 		local measuredAt = finiteNumber(report.fetchedAt)
 		local creditExpiries =
 			if credits and credits > 0 and type(resetCredits.credits) == "table"
@@ -278,7 +331,9 @@ local function parseUsage(stdout: string): ({ Row }?, string?, { SignedOut }?)
 					resetsAt = resetsAt,
 					credits = credits,
 					creditExpiries = creditExpiries,
-					redeemable = redeemable,
+					savedResets = saved,
+					resetTarget = resetTarget,
+					limitId = if type(limit.id) == "string" then limit.id else nil,
 					status = status,
 					tier = if type(tier) == "string" and tier ~= "" then tier else nil,
 					spanMs = if spanMs and spanMs > 0 then spanMs else nil,
@@ -295,7 +350,8 @@ local function parseUsage(stdout: string): ({ Row }?, string?, { SignedOut }?)
 				label = "",
 				credits = credits,
 				creditExpiries = creditExpiries,
-				redeemable = redeemable,
+				savedResets = saved,
+				resetTarget = resetTarget,
 				status = entry.status or "unknown",
 				measuredAt = measuredAt,
 			})
@@ -331,20 +387,21 @@ local function profileExecutable(): string?
 	return nil
 end
 
-function quota.fetch(callback: Callback)
-	local argv = { "omp", "usage", "--json", "--no-extensions" }
-	local options = { timeout_ms = 30000 }
+-- Runs omp with `args`; `done` always comes later, never from this call.
+local function run(args: { string }, timeoutMs: number, done: (stdout: string?, reason: string?) -> ())
+	local argv = { "omp", table.unpack(args) }
+	local options = { timeout_ms = timeoutMs }
 	local function onExit(result)
 		if result.timed_out then
-			callback(nil, "OMP usage timed out.")
+			done(nil, "omp timed out")
 		elseif result.status ~= 0 then
-			callback(nil, "OMP usage failed (exit status " .. result.status .. ").")
+			done(nil, "omp failed (exit " .. result.status .. ")")
 		else
-			callback(parseUsage(result.stdout))
+			done(result.stdout, nil)
 		end
 	end
 
-	-- Spawning raises synchronously; both successful runs and failures must complete asynchronously.
+	-- Spawning raises synchronously.
 	if pcall(tern.process.run, argv, options, onExit) then
 		return
 	end
@@ -356,7 +413,59 @@ function quota.fetch(callback: Callback)
 		end
 	end
 	tern.timer(0, function()
-		callback(nil, "Could not start OMP on this host.")
+		done(nil, "omp is not installed on this host")
+	end)
+end
+
+function quota.fetch(callback: Callback)
+	run({ "usage", "--json", "--no-extensions" }, 30000, function(stdout, reason)
+		if stdout then
+			callback(parseUsage(stdout))
+		else
+			callback(nil, reason)
+		end
+	end)
+end
+
+function quota.historyKey(provider: string, email: string?, limitId: string?): string
+	return provider .. "\0" .. string.lower(email or "") .. "\0" .. (limitId or "")
+end
+
+function quota.fetchHistory(callback: (history: History?) -> ())
+	run({ "usage", "--history", "--days", "7", "--json", "--no-extensions" }, 30000, function(stdout)
+		local decoded, payload = pcall(tern.json.decode, stdout or "")
+		if not decoded or type(payload) ~= "table" or type(payload.entries) ~= "table" then
+			callback(nil)
+			return
+		end
+		local history: History = {}
+		for _, entry in ipairs(payload.entries) do
+			local at = if type(entry) == "table" then finiteNumber(entry.recordedAt) else nil
+			local used = if at then finiteNumber(entry.usedFraction) else nil
+			if at and used and type(entry.provider) == "string" and type(entry.email) == "string" then
+				local key = quota.historyKey(entry.provider, entry.email, entry.limitId)
+				local readings = history[key]
+				if not readings then
+					readings = {}
+					history[key] = readings
+				end
+				table.insert(readings, { at = at, used = math.clamp(used, 0, 1) })
+			end
+		end
+		for _, readings in history do
+			table.sort(readings, function(a, b)
+				return a.at < b.at
+			end)
+		end
+		callback(history)
+	end)
+end
+
+-- Spends one saved reset. This cannot be undone: call it only for a click that
+-- confirmed this very reset.
+function quota.spendReset(target: string, creditId: string, callback: (ok: boolean, reason: string?) -> ())
+	run({ "usage", "reset", target .. ":" .. creditId }, 60000, function(stdout, reason)
+		callback(stdout ~= nil, reason)
 	end)
 end
 

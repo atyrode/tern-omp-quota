@@ -1,0 +1,12 @@
+# An opened account: its windows and saved resets.
+size 900 900
+ready
+plugins load @PACKAGE@
+widgets set omp-quota/usage spacer clock
+wait 1500
+widgets card omp-quota/usage
+wait 500
+click .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'] > .wgc-plugin-act
+shot settle
+wait 1500
+shot open

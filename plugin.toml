@@ -1,7 +1,7 @@
 schema = 1
 id = "omp-quota"
 name = "OMP Quota"
-version = "1.0.0"
-description = "Which Anthropic and OpenAI accounts still have quota, what runs out first, the past week, and saved resets."
+version = "1.1.0"
+description = "How much of each OMP account's quota is used, at a glance."
 host = "host.luau"
 styles = ["card.css"]

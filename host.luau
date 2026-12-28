@@ -3,7 +3,6 @@ local quota = require('./quota')
 local widget = require('./widget')
 
 local REFRESH_MS = 120000
-local HISTORY_MS = 900000
 -- Countdowns and the reading's age move between readings.
 local TICK_MS = 60000
 
@@ -28,14 +27,6 @@ local function refresh()
 	end)
 end
 
-local function refreshHistory()
-	quota.fetchHistory(function(history)
-		tern.timer(HISTORY_MS, refreshHistory)
-		widget.history(history)
-		tern.chrome.refresh()
-	end)
-end
-
 local function tick()
 	tern.timer(TICK_MS, tick)
 	widget.rebuild()
@@ -44,5 +35,4 @@ end
 
 widget.register(refresh)
 tern.timer(0, refresh)
-tern.timer(0, refreshHistory)
 tern.timer(TICK_MS, tick)

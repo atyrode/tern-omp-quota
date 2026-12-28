@@ -19,12 +19,6 @@ case " $* " in
 	echo "This is a stand-in: nothing was spent" >&2
 	exit 3
 	;;
-*" --history "*)
-	case $name in
-	crowded*) read_fixture crowded-history "${name#crowded}" ;;
-	*) read_fixture history 0 ;;
-	esac
-	;;
 esac
 case $name in
 loading) sleep 20 ;;

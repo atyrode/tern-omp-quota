@@ -328,6 +328,17 @@ local function timedWindow(account: Account): Window?
 	return main
 end
 
+-- Saved resets that can be used now, leaving out any that was just tried.
+local function usableResets(account: Account, now: number): number
+	local usable = 0
+	for _, saved in account.savedResets do
+		if spendable(account, saved, now) and not unread[spendKey(account.resetTarget :: string, saved.id)] then
+			usable += 1
+		end
+	end
+	return usable
+end
+
 local function accountBlock(account: Account, group: number, now: number): Block
 	local open = openId == identity(account)
 	local main, short = account.main, account.short
@@ -361,6 +372,13 @@ local function accountBlock(account: Account, group: number, now: number): Block
 	end
 	local id = table.concat(parts, "-")
 	targets[id] = { open = { account = identity(account) } }
+	local actions: { Button } = { { id = "open", label = clip(account.name), selected = open } }
+	local usable = usableResets(account, now)
+	if usable > 0 and account.state ~= "blocked" then
+		-- Drawn as a small mark, so that a saved reset is not forgotten.
+		table.insert(actions, { id = "saved", label = plural(usable, "saved reset", "saved resets") })
+		targets[id].saved = targets[id].open
+	end
 	local block: Block = {
 		account = account,
 		group = group,
@@ -373,7 +391,7 @@ local function accountBlock(account: Account, group: number, now: number): Block
 			tone = tone,
 			meter = if main then main.used else nil,
 			chart = if account.state == "blocked" then nil else marks(short, timed, now, unusedWords(account, now)),
-			actions = { { id = "open", label = clip(account.name), selected = open } },
+			actions = actions,
 		} },
 	}
 
@@ -711,7 +729,7 @@ local function onAction(event: WidgetActionEvent): boolean
 		return false
 	end
 
-	if event.act == "open" then
+	if event.act == "open" or event.act == "saved" then
 		leave()
 		openId = if openId == action.account then nil else action.account
 	elseif event.act == "cancel" then

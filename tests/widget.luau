@@ -138,6 +138,16 @@ widget.update({ row(1, "available", { resetsAt = now + 42 * HOUR }) }, nil, {})
 same(find("^a%-").chart.marks[1].title, "75% of the 7d window has passed", "the week's pie")
 same(find("^a%-").chart.series[1].value, 0, "no slim bar without a 5h limit")
 
+-- Quota about to be lost: a sign that says so, in the opened account too.
+widget.update({ row(1, "available", { used = 0.29, resetsAt = now + 8 * HOUR + 30000 }) }, nil, {})
+local sign = "71% of this week's quota is unused and is lost in 8h"
+same(find("^a%-").chart.marks[2].title, sign, "on hover")
+same(find("^a%-").tone, "accent", "in its own color")
+if not find("^d%-") then
+	click(find("^a%-"), "open")
+end
+same(find("^d%-unused").text, sign, "in the opened account")
+
 -- The week leads; the 5h limit is a second mark, and is named when it is why.
 local function beside(used, status, weekUsed, weekStatus)
 	local five = { label = "Claude 5 Hour", limitId = "anthropic:5h", spanMs = 5 * HOUR, used = used, status = status, resetsAt = now + 2 * HOUR + 30000 }

@@ -44,6 +44,18 @@ local past = one({ row(1, "5h", 1, -1, 5, { measuredAt = now - 4 * HOUR, status 
 same(past.state, "available", "a spent window that has reset since")
 same(past.windows[1].level, "unknown", "reset since it was read")
 
+-- Quota about to be lost: much of it unused, and its reset near.
+local function unused(used, hours, span, extra)
+	local share = one({ row(1, "7d", used, hours, span, extra) }).unused
+	return if share then math.round(share * 100) else nil
+end
+same(unused(0.29, 8, 168), 71, "a week that ends today")
+same(unused(0.29, 40, 168), nil, "not near yet")
+same(unused(0.75, 8, 168), nil, "little left")
+same(unused(0.45, 54, 720), 55, "a month that ends in two days")
+same(unused(0.1, 8, 168, { tier = "fable" }), nil, "one model's limit")
+same(one({ row(1, "7d", 0.29, 8, 168), row(1, "5h", 1, 2, 5, { status = "exhausted" }) }).unused, nil, "not usable now anyway")
+
 -- Extra usage and model tiers never stop an account that has a shared limit.
 same(one({ row(1, "7d", 0.2, 60, 168), row(1, "extra", 1, 60, 168, { shared = false, status = "exhausted" }) }).state, "available", "spent extra usage")
 same(one({ row(1, "7d", 0.2, 60, 168), row(1, "fable", 1, 60, 168, { tier = "fable", status = "exhausted" }) }).state, "available", "spent tier")

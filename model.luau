@@ -50,6 +50,9 @@ export type Account = {
 	short: Window?,
 	-- The one of the two that sets the state.
 	binding: Window?,
+	-- The share of the main limit about to be lost: it resets soon and much of it
+	-- is unused.
+	unused: number?,
 	state: State,
 	backAt: number?,
 	measuredAt: number?,
@@ -62,6 +65,10 @@ export type Account = {
 local HOUR = 3600000
 local DAY = 24 * HOUR
 local NEARLY_SPENT = 0.9
+-- "Soon" is the last part of a window, about a day of a week; "much" is twice
+-- what an even pace would have left by then.
+local SOON = 0.15
+local MUCH = 0.3
 
 local function windowName(label: string, spanMs: number?, tier: string?): string
 	if tier then
@@ -113,7 +120,7 @@ local function binds(a: Window, b: Window): boolean
 	return (a.used or -1) > (b.used or -1)
 end
 
-local function judge(account: Account)
+local function judge(account: Account, now: number)
 	local shared = false
 	local names: { [string]: string } = {}
 	for _, window in account.windows do
@@ -141,6 +148,12 @@ local function judge(account: Account)
 	if binding and account.state ~= "blocked" then
 		account.state = if binding.level == "error" then "spent" elseif binding.level == "warn" then "low" else "available"
 		account.backAt = if account.state == "spent" then binding.resetsAt else nil
+	end
+
+	if account.state == "available" and main and not main.tiered and main.used and main.resetsAt and main.spanMs
+		and main.resetsAt - now <= SOON * main.spanMs and 1 - main.used >= MUCH
+	then
+		account.unused = 1 - main.used
 	end
 
 	for _, saved in account.savedResets do
@@ -177,6 +190,7 @@ function model.accounts(rows: { any }, now: number): { Account }
 				main = nil,
 				short = nil,
 				binding = nil,
+				unused = nil,
 				state = (if row.blocked then "blocked" else "unknown") :: State,
 				backAt = nil,
 				measuredAt = row.measuredAt,
@@ -202,7 +216,7 @@ function model.accounts(rows: { any }, now: number): { Account }
 		end
 	end
 	for _, account in accounts do
-		judge(account)
+		judge(account, now)
 	end
 	return accounts
 end

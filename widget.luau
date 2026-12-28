@@ -107,12 +107,16 @@ end
 ---- account rows -----------------------------------------------------------
 
 -- A row's second drawing, from one chart: its bar is the 5h limit's slim bar, its
--- mark the pie that fills as `timed` nears its reset.
-local function marks(short: Window?, timed: Window?, now: number): WidgetCardChart?
+-- mark the pie that fills as `timed` nears its reset. A second mark, told apart by
+-- its tone, is the sign that `warning` explains.
+local function marks(short: Window?, timed: Window?, now: number, warning: string?): WidgetCardChart?
 	local pie: { WidgetCardBar }? = nil
 	if timed and timed.resetsAt and timed.spanMs then
 		local passed = math.clamp(1 - (timed.resetsAt - now) / timed.spanMs, 0, 1)
 		pie = { { value = passed, title = `{model.percent(passed)} of the {timed.name} window has passed` } }
+		if warning then
+			table.insert(pie, { value = 0, title = warning, tone = "accent" })
+		end
 	end
 	local used = if short then short.used else nil
 	if not pie and not used then
@@ -126,6 +130,16 @@ local function marks(short: Window?, timed: Window?, now: number): WidgetCardCha
 		marks = pie,
 		max = 1,
 	}
+end
+
+-- Why quota is about to go to waste, or nil.
+local function unusedWords(account: Account, now: number): string?
+	local main = account.main
+	if not account.unused or not main or not main.resetsAt then
+		return nil
+	end
+	local period = if main.name == "7d" then "week's" elseif main.name == "30d" then "month's" else main.name
+	return `{model.percent(account.unused)} of this {period} quota is unused and is lost in {model.span(main.resetsAt - now)}`
 end
 
 -- The window's part of a row id, and the row's label: a name the stylesheet
@@ -239,6 +253,10 @@ local function detailEntries(account: Account, now: number): { Entry }
 		},
 	}
 
+	local unused = unusedWords(account, now)
+	if unused then
+		table.insert(entries, { row = { id = "d-unused-" .. hash, text = unused, tone = "accent" }, height = 24 })
+	end
 	-- The line above already gives the longest one.
 	for index, window in account.windows do
 		if window == account.main then
@@ -325,6 +343,8 @@ local function accountBlock(account: Account, group: number, now: number): Block
 		text, tone = timePhrase(timed, now), rowTone(timed)
 		if timed ~= main then
 			text = timed.name .. " " .. text
+		elseif account.unused then
+			tone = "accent"
 		end
 	end
 	local parts = { "a", account.provider, "w" .. slug }
@@ -352,7 +372,7 @@ local function accountBlock(account: Account, group: number, now: number): Block
 			text = text,
 			tone = tone,
 			meter = if main then main.used else nil,
-			chart = if account.state == "blocked" then nil else marks(short, timed, now),
+			chart = if account.state == "blocked" then nil else marks(short, timed, now, unusedWords(account, now)),
 			actions = { { id = "open", label = clip(account.name), selected = open } },
 		} },
 	}

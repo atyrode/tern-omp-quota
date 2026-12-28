@@ -280,6 +280,33 @@
 	--pie: var(--bad);
 }
 
+/* Much of a limit unused and its reset near: a sign before the time, both in the
+   palette's blue, as a theme's accent can be the orange of a warning. Resting the
+   pointer on the sign says what is lost. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-'])[data-tone='accent'] > .wgc-plugin-v {
+	color: var(--ansi4, var(--accent-ink));
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-'])[data-tone='accent'] > .wgc-plugin-chart > .mk {
+	--pie: var(--ansi4, var(--accent));
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-']) > .wgc-plugin-chart > .mk {
+	pointer-events: auto;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-']) > .wgc-plugin-chart > .mk[data-tone='accent'] {
+	left: calc(100% + 48px);
+	top: 7px;
+	width: 12px;
+	height: 12px;
+	border-radius: 0;
+	background: var(--ansi4, var(--accent));
+	mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='M8 1.2c.5 0 .95.26 1.2.7l5.9 10.6a1.37 1.37 0 0 1-1.2 2.05H2.1A1.37 1.37 0 0 1 .9 12.5L6.8 1.9c.25-.44.7-.7 1.2-.7zM7.1 5.4v4h1.8v-4zm0 5.2v1.8h1.8v-1.8z'/></svg>");
+	mask-size: contain;
+	mask-repeat: no-repeat;
+}
+
 /* An opened account: one quiet plate under its line. */
 .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-expanded'] {
 	border-radius: 7px 7px 0 0;
@@ -307,7 +334,7 @@
 	color: var(--t2);
 }
 
-.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='d-top'], [data-id^='d-more'], [data-id^='d-none']) > .wgc-plugin-v {
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='d-top'], [data-id^='d-unused'], [data-id^='d-more'], [data-id^='d-none']) > .wgc-plugin-v {
 	grid-column: 2 / 9;
 	text-align: left;
 	color: var(--t3);
@@ -405,4 +432,8 @@
 .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id='foot'] {
 	margin-bottom: 0;
 	font-weight: 400;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='d-unused'] > .wgc-plugin-v {
+	color: var(--ansi4, var(--accent-ink));
 }

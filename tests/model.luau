@@ -54,6 +54,8 @@ same(unused(0.29, 40, 168), nil, "not near yet")
 same(unused(0.75, 8, 168), nil, "little left")
 same(unused(0.45, 54, 720), 55, "a month that ends in two days")
 same(unused(0.1, 8, 168, { tier = "fable" }), nil, "one model's limit")
+same(unused(0.2, 0.5, 5), nil, "a 5h limit comes back anyway")
+same(unused(0.2, -0.1, 168, { measuredAt = now }), nil, "its reset has passed")
 same(one({ row(1, "7d", 0.29, 8, 168), row(1, "5h", 1, 2, 5, { status = "exhausted" }) }).unused, nil, "not usable now anyway")
 
 -- Extra usage and model tiers never stop an account that has a shared limit.

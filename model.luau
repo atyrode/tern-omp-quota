@@ -151,7 +151,8 @@ local function judge(account: Account, now: number)
 	end
 
 	if account.state == "available" and main and not main.tiered and main.used and main.resetsAt and main.spanMs
-		and main.resetsAt - now <= SOON * main.spanMs and 1 - main.used >= MUCH
+		and main.spanMs >= DAY and main.resetsAt > now and main.resetsAt - now <= SOON * main.spanMs
+		and 1 - main.used >= MUCH
 	then
 		account.unused = 1 - main.used
 	end

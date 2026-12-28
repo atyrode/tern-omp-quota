@@ -166,4 +166,9 @@ same(line.text .. " " .. line.tone, "5h back in 2h error", "used up by the 5h li
 same(view().text, "1 used up", "and counted so")
 line = beside(1, "exhausted", 1, "exhausted")
 same(line.text, "back in 2d12h", "both used up: the last one back")
+widget.update({ row(1, "spent", { label = "Claude 5 Hour", limitId = "anthropic:5h", spanMs = 5 * HOUR, resetsAt = now + 4 * HOUR + 30000 }),
+	row(1, "spent", { resetsAt = now + HOUR + 30000 }) }, nil, {})
+same(find("^a%-").text, "5h back in 4h", "also when that is the 5h limit")
+line = beside(1, "exhausted", 0.93, "warning")
+assert(string.find(line.id, "-short-", 1, true), "a week nearly used up is not shown as used up")
 print("widget: ok")

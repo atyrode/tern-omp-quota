@@ -8,7 +8,7 @@ local function same(actual, expected, what)
 end
 local function row(account, state, extra)
 	local shapes = {
-		ready = { used = 0.1, status = "ok" }, running = { used = 0.68, status = "ok", hours = 151 },
+		available = { used = 0.1, status = "ok" },
 		low = { used = 0.95, status = "warning", hours = 2 }, spent = { used = 1, status = "exhausted" },
 		blocked = { used = 0.1, status = "ok", blocked = true }, unknown = { status = "unknown" },
 	}
@@ -43,7 +43,7 @@ local function click(line, act)
 end
 
 -- Any mix of states draws, whatever the order they come in.
-local STATES = { "ready", "running", "low", "spent", "blocked", "unknown" }
+local STATES = { "available", "low", "spent", "blocked", "unknown" }
 math.randomseed(1)
 for _ = 1, 500 do
 	local rows = {}
@@ -102,7 +102,7 @@ same(attempt.used, 1, "remembers how full the limit was")
 same(attempt.limitId, "anthropic:7d", "and which limit")
 local real = quota.verdict
 quota.verdict = function() return "spent" end
-widget.update({ row(1, "ready", { credits = 0, savedResets = {} }) }, nil, {})
+widget.update({ row(1, "available", { credits = 0, savedResets = {} }) }, nil, {})
 same(find("%-done").text, "Reset used: it cleared 7d", "the next reading's word")
 quota.verdict = real
 
@@ -116,11 +116,20 @@ click(lapsed, "cancel")
 same(click(lapsed, "use"), false, "a cancelled question")
 same(#calls, 0, "spends nothing")
 
--- The pinned account speaks for itself in the bar.
-widget.update({ row(4, "blocked", { accountKey = string.rep("a", 64) }) }, nil, {})
-click(find("^a%-"), "open")
-click(find("^d%-top"), "pin")
-same(view().text, "user4 · refused by its organisation", "pinned and refused")
-widget.update({ row(4, "running", { accountKey = string.rep("a", 64) }) }, nil, {})
-same(view().text, "user4 7d 68% · about 8h left", "pinned")
+-- The emptiest first, the fullest last, and the bar counts them.
+widget.update({ row(1, "spent"), row(2, "low"), row(3, "available", { used = 0.5 }), row(4, "available") }, nil, {})
+local names = {}
+for _, line in view().card do
+	if line.id and string.find(line.id, "^a%-") then
+		table.insert(names, line.actions[1].label .. " " .. line.label)
+	end
+end
+same(table.concat(names, ", "), "user4 10%, user3 50%, user2 95%, user1 100%", "from empty to full")
+same(view().text, "2 available · 1 nearly used up", "the bar")
+widget.update({ row(1, "spent") }, nil, {})
+same(view().text, "1 used up", "nothing left")
+
+-- Nothing on the card is a forecast.
+widget.update({ row(1, "available", { used = 0.68, resetsAt = now + 151 * HOUR + 30000 }) }, nil, {})
+same(find("^a%-").text, "resets in 6d7h", "only when it resets")
 print("widget: ok")

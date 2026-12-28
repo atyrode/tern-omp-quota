@@ -1,14 +1,12 @@
 --!strict
--- "What can I still use, and what is about to stop?" The card answers in words,
--- then gives one line per account, grouped by what that means for the reader.
--- A second tab shows what the past week spent.
+-- How much of each account's quota is used, one line per account, the emptiest
+-- first. Meant to be read in a second, many times a day: only what OMP reports.
 local quota = require('./quota')
 local model = require('./model')
 
 local widget = {}
 
 local WIDGET_ID = "usage"
-local PIN_STORE_KEY = "pinnedAccount"
 -- Tern drops rows past this.
 local MAX_CARD_ROWS = 32
 -- The card folds accounts into counted lines to stay about this tall (px).
@@ -17,19 +15,11 @@ local CONFIRM_MS = 15000
 -- "Use it" can land where "Use reset" was: a double click must not reach it.
 local SETTLE_MS = 700
 local MAX_RESET_ROWS = 4
--- Ready accounts that stay listed until spent ones have folded too.
-local KEPT_READY = 2
 -- Characters that fit the foot's signed-out line beside the reading's age.
 local FOOT_ROOM = 44
 local MAX_TEXT = 200
-local HOUR = 3600000
-local DAY = 24 * HOUR
 
-local PROVIDERS: { [string]: { name: string, icon: string } } = {
-	anthropic = { name = "Anthropic", icon = "provider-anthropic" },
-	["openai-codex"] = { name = "OpenAI", icon = "provider-openai-codex" },
-}
-local PROVIDER_ORDER = { "anthropic", "openai-codex" }
+local PROVIDERS: { [string]: string } = { anthropic = "Anthropic", ["openai-codex"] = "OpenAI" }
 -- Window names the stylesheet draws in their own column, from the row id.
 local STYLED_WINDOWS: { [string]: boolean } = { ["5h"] = true, ["7d"] = true, ["30d"] = true, Fable = true }
 
@@ -39,7 +29,7 @@ type SavedReset = model.SavedReset
 type SignedOut = { provider: string, email: string? }
 type Button = { id: string, label: string, selected: boolean? }
 -- What a row's button does, kept here so no durable id reaches the card.
-type Action = { account: string, key: string?, target: string?, credit: string? }
+type Action = { account: string, target: string?, credit: string? }
 type Spend = { target: string, credit: string }
 type Ask = { target: string, credit: string, row: string, at: number, shownAt: number }
 type Result = { outcome: quota.Outcome, reason: string?, account: string, clears: string, target: string, credit: string }
@@ -51,13 +41,9 @@ local signedOut: { SignedOut } = {}
 -- Why the latest reading failed, while the last good one stays up.
 local failure: string? = nil
 local readAt: number? = nil
-local history: quota.History? = nil
-local historyFailed = false
 
-local tab = "now"
 -- The account whose details are unfolded; not kept across restarts.
 local openId: string? = nil
-local pinnedKey: string? = nil
 local asking: Ask? = nil
 local busy: Spend? = nil
 local results: { [string]: Result } = {}
@@ -92,39 +78,23 @@ local function list(words: { string }): string
 	return table.concat(words, ", ", 1, #words - 1) .. " and " .. words[#words]
 end
 
-local function isPinned(account: Account): boolean
-	return account.key ~= nil and account.key == pinnedKey
-end
-
 local function identity(account: Account): string
 	return account.key or account.id
 end
 
 ---- words about time -------------------------------------------------------
 
--- A run-out time is an estimate and is worded as one.
-local function lasts(window: Window, now: number): string
-	return model.estimate((window.runsOutAt :: number) - now) .. " left"
-end
-
-local function inEstimate(window: Window, now: number): string
-	return "in " .. model.estimate((window.runsOutAt :: number) - now)
-end
-
--- The one time that matters: when it comes back, how long it lasts, or when it
--- starts over.
-local function timePhrase(window: Window, now: number, preferReset: boolean): string
+-- When it starts over: the one time OMP reports.
+local function timePhrase(window: Window, now: number): string
 	local resetsAt = window.resetsAt
 	if window.level == "unknown" then
 		return "no reading"
-	elseif window.level == "error" then
-		return if resetsAt and resetsAt > now then "back in " .. model.span(resetsAt - now) else "used up"
-	elseif window.runsOutAt and not preferReset then
-		return lasts(window, now)
-	elseif resetsAt then
-		return if resetsAt > now then "resets in " .. model.span(resetsAt - now) else "reset due"
+	elseif not resetsAt then
+		return if window.level == "error" then "used up" else "no reset time"
+	elseif resetsAt <= now then
+		return "reset due"
 	end
-	return "no reset time"
+	return (if window.level == "error" then "back in " else "resets in ") .. model.span(resetsAt - now)
 end
 
 local function rowTone(window: Window): string?
@@ -135,26 +105,6 @@ local function rowTone(window: Window): string?
 end
 
 ---- account rows -----------------------------------------------------------
-
--- A one-bar chart with one mark; the stylesheet lays it down into a meter whose
--- tick is the share of the window already past.
-local function meter(window: Window): WidgetCardChart?
-	local used = window.used
-	if not used or window.level == "unknown" then
-		return nil
-	end
-	local marks: { WidgetCardBar }? = nil
-	if window.elapsed and window.level ~= "error" then
-		marks = { { value = window.elapsed, title = model.percent(window.elapsed) .. " of the time has passed" } }
-	end
-	return {
-		kind = "bars",
-		series = { { value = used, tone = rowTone(window), title = model.percent(used) .. " used" } },
-		marks = marks,
-		min = 0,
-		max = 1,
-	}
-end
 
 -- The window's part of a row id, and the row's label: a name the stylesheet
 -- does not know goes in front of the percentage.
@@ -209,7 +159,7 @@ local function resetEntry(account: Account, saved: SavedReset, now: number): Ent
 	local key = spendKey(target or account.id, saved.id)
 	local id = "r-" .. hashed(key)
 	local clears = clearsWords(saved)
-	local who: Action = { account = account.id, key = account.key, target = target, credit = saved.id }
+	local who: Action = { account = account.id, target = target, credit = saved.id }
 	local result = results[key]
 
 	if busy and spendKey(busy.target, busy.credit) == key then
@@ -257,36 +207,29 @@ end
 
 local function detailEntries(account: Account, now: number): { Entry }
 	local hash = hashed(identity(account))
-	local provider = PROVIDERS[account.provider]
-	local pin: { { button: Button, action: Action } }? = nil
-	if account.key then
-		local pinned = isPinned(account)
-		pin = { {
-			button = { id = if pinned then "unpin" else "pin", label = if pinned then "Unpin from bar" else "Pin to bar" },
-			action = { account = account.id, key = account.key },
-		} }
-	end
 	local entries: { Entry } = {
 		{
 			row = {
 				id = "d-top-" .. hash,
-				text = clip(`{if provider then provider.name else account.provider} · {account.email or account.name}`),
+				text = clip(`{PROVIDERS[account.provider] or account.provider} · {account.email or account.name}`),
 			},
-			actions = pin,
 			height = 24,
 		},
 	}
 
+	-- The line above already gives the fullest one.
 	for index, window in account.windows do
+		if window == account.binding then
+			continue
+		end
 		local slug, label = windowParts(window)
 		table.insert(entries, {
 			row = {
 				id = `d-w{slug}-{index}`,
 				label = label,
-				-- The line above already says how long the binding window lasts.
-				text = timePhrase(window, now, window == account.binding),
+				text = timePhrase(window, now),
 				tone = rowTone(window),
-				chart = meter(window),
+				meter = if window.level == "unknown" then nil else window.used,
 			},
 			height = 24,
 		})
@@ -341,8 +284,8 @@ local function accountBlock(account: Account, group: number, now: number): Block
 	if binding then
 		slug, label = windowParts(binding)
 	end
-	local id = `a-{account.provider}-w{slug}-{hashed(identity(account))}{if open then "-expanded" else ""}{if isPinned(account) then "-pin" else ""}`
-	targets[id] = { open = { account = identity(account), key = account.key } }
+	local id = `a-{account.provider}-w{slug}-{hashed(identity(account))}{if open then "-expanded" else ""}`
+	targets[id] = { open = { account = identity(account) } }
 	local block: Block = {
 		account = account,
 		group = group,
@@ -352,10 +295,10 @@ local function accountBlock(account: Account, group: number, now: number): Block
 			id = id,
 			label = label,
 			text = if account.state == "blocked" then "refused by its organisation"
-				elseif binding then timePhrase(binding, now, false)
+				elseif binding then timePhrase(binding, now)
 				else "no reading",
 			tone = if account.state == "blocked" or not binding then "muted" else rowTone(binding),
-			chart = if binding then meter(binding) else nil,
+			meter = if binding then binding.used else nil,
 			actions = { { id = "open", label = clip(account.name), selected = open } },
 		} },
 	}
@@ -389,9 +332,9 @@ local function accountBlock(account: Account, group: number, now: number): Block
 				table.insert(block.rows, {
 					id = `t-w{tierSlug}-{index}-{hashed(identity(account))}`,
 					label = tierLabel,
-					text = timePhrase(window, now, false),
+					text = timePhrase(window, now),
 					tone = "error",
-					chart = meter(window),
+					meter = window.used,
 				})
 				block.height += 22
 			end
@@ -400,78 +343,33 @@ local function accountBlock(account: Account, group: number, now: number): Block
 	return block
 end
 
----- the Now tab ------------------------------------------------------------
+---- the list --------------------------------------------------------------
 
 local GROUPS = {
-	{ id = "g-out", title = "Running out", states = { running = true, low = true }, short = "running out" },
-	{ id = "g-ready", title = "Ready", states = { ready = true }, short = "ready" },
-	{ id = "g-spent", title = "Used up", states = { spent = true }, short = "used up" },
-	{ id = "g-blocked", title = "Not allowed", states = { blocked = true }, short = "not allowed" },
-	{ id = "g-unknown", title = "No reading", states = { unknown = true }, short = "without a reading" },
+	{ id = "g-available", title = "Available", state = "available", short = "available" },
+	{ id = "g-low", title = "Nearly used up", state = "low", short = "nearly used up" },
+	{ id = "g-spent", title = "Used up", state = "spent", short = "used up" },
+	{ id = "g-blocked", title = "Not allowed", state = "blocked", short = "not allowed" },
+	{ id = "g-unknown", title = "No reading", state = "unknown", short = "without a reading" },
 }
 
-local RANK: { [string]: number } = { running = 1, low = 1, ready = 2, spent = 3, blocked = 4, unknown = 5 }
-
--- By group first. Running out: the soonest to stop. Ready: the most room. Used
--- up: the first back.
+-- Within a group, the emptiest first; used up, the first back.
 local function before(a: Account, b: Account): boolean
-	local rank = RANK[a.state]
-	if rank ~= RANK[b.state] then
-		return rank < RANK[b.state]
+	local first, second = a.backAt or math.huge, b.backAt or math.huge
+	if first == second then
+		first, second = if a.binding then a.binding.used or 0 else 0, if b.binding then b.binding.used or 0 else 0
 	end
-	local x, y = a.binding, b.binding
-	if x and y and rank <= 3 then
-		local first, second
-		if rank == 3 then
-			first, second = a.backAt or math.huge, b.backAt or math.huge
-		elseif rank == 2 then
-			first, second = x.used or 0, y.used or 0
-		else
-			first, second = x.runsOutAt or math.huge, y.runsOutAt or math.huge
-			if first == second then
-				first, second = -(x.used or 0), -(y.used or 0)
-			end
-		end
-		if first ~= second then
-			return first < second
-		end
+	if first ~= second then
+		return first < second
 	end
 	return a.name < b.name
 end
 
-type Answer = {
-	ready: number,
-	-- Accounts that run dry before their reset, soonest first.
-	stopping: { Account },
-	-- Accounts running out, nearly spent or spent that a saved reset unblocks.
-	rescuable: { Account },
-	nextBack: Account?,
-	lowest: Account?,
-}
-
-local function answer(accounts: { Account }): Answer
-	local found: Answer = { ready = 0, stopping = {}, rescuable = {}, nextBack = nil, lowest = nil }
+local function count(accounts: { Account }, state: string): number
+	local found = 0
 	for _, account in accounts do
-		if account.state == "ready" then
-			found.ready += 1
-		elseif account.state == "spent" then
-			local best = found.nextBack
-			if not best or (account.backAt or math.huge) < (best.backAt or math.huge) then
-				found.nextBack = account
-			end
-		elseif account.state == "low" and not found.lowest then
-			found.lowest = account
-		end
-		local binding = account.binding
-		if (account.state == "running" or account.state == "low") and binding and binding.runsOutAt then
-			table.insert(found.stopping, account)
-		end
-		if account.rescue and (account.state == "running" or account.state == "low" or account.state == "spent") then
-			table.insert(found.rescuable, account)
-		end
+		found += if account.state == state then 1 else 0
 	end
-	table.sort(found.stopping, before)
-	table.sort(found.rescuable, before)
 	return found
 end
 
@@ -488,64 +386,27 @@ local function age(now: number, accounts: { Account }): string?
 	return if now - oldest < 60000 then "under a minute" else model.span(now - oldest)
 end
 
-local function headRows(accounts: { Account }, found: Answer, now: number): { WidgetCardRow }
+-- Nothing when all is well: the accounts speak for themselves.
+local function headRows(accounts: { Account }, now: number): { WidgetCardRow }
 	if not rows then
-		if failure then
-			return {
-				{ id = "head", text = "No quota reading" },
-				{ id = "sub", text = clip(failure), tone = "warn" },
-			}
-		end
-		return { { id = "head", text = "Reading quota…" } }
+		return if failure
+			then { { id = "head", text = "No quota reading" }, { id = "sub", text = clip(failure), tone = "warn" } }
+			else { { id = "head", text = "Reading quota…" } }
 	elseif #accounts == 0 then
 		return {
 			{ id = "head", text = "No account signed in" },
 			{ id = "sub", text = "OMP reports no Anthropic or OpenAI account." },
 		}
-	end
-
-	local head: { WidgetCardRow } = {
-		{
-			id = "head",
-			text = if found.ready == 0 then "No account is ready"
-				elseif found.ready == 1 then "1 account is ready"
-				else `{found.ready} accounts are ready`,
-		},
-	}
-
-	local first = found.stopping[1]
-	local sub: string, tone: string? = "Nothing runs out before its reset", nil
-	if first then
-		local window = first.binding :: Window
-		sub = if #found.stopping == 1
-			then `{first.name} runs out {inEstimate(window, now)}, before it resets`
-			else `{first.name} runs out first, {inEstimate(window, now)}`
-		tone = "warn"
-	elseif found.lowest then
-		sub, tone = `{found.lowest.name} is nearly used up`, "warn"
-	elseif found.ready == 0 and found.nextBack and found.nextBack.backAt then
-		sub = `{found.nextBack.name} is back in {model.span(found.nextBack.backAt - now)}`
-	end
-	table.insert(head, { id = "sub", text = clip(sub), tone = tone })
-
-	local rescuable = found.rescuable
-	if #rescuable > 0 then
-		local text = if #rescuable == 1 then `{rescuable[1].name} can use a saved reset`
-			elseif #rescuable == 2 then `{rescuable[1].name} and {rescuable[2].name} can use a saved reset`
-			else `{#rescuable} accounts can use a saved reset`
-		table.insert(head, { id = "rescue", text = clip(text) })
-	end
-
-	if failure then
+	elseif failure then
 		local old = age(now, accounts)
 		local reason = string.gsub(failure, "%.$", "")
-		table.insert(head, {
+		return { {
 			id = "stale",
 			text = clip(if old then `Reading is {old} old: {reason}` else reason),
 			tone = "warn",
-		})
+		} }
 	end
-	return head
+	return {}
 end
 
 -- Lines and px the grouped accounts take as they stand.
@@ -576,49 +437,24 @@ local function measure(blocks: { Block }): (number, number)
 	return count + (if unlisted then 1 else 0), height + (if unlisted then 22 else 0)
 end
 
--- Calm accounts fold into a counted line before any that need attention; the
--- two with the most room stay longer, being what one can still use. The opened
--- and the pinned account never fold.
+-- Too many accounts fold into counted lines, from the end of the list. The
+-- opened one never does.
 local function fold(blocks: { Block }, rowRoom: number, heightRoom: number)
-	local position: { [Block]: number } = {}
-	local rank: { [Block]: number } = {}
-	local ready = 0
-	for index, block in blocks do
-		position[block] = index
-		local account = block.account
-		if account.state == "ready" then
-			ready += 1
-			rank[block] = if ready <= KEPT_READY then 4 else 1
-		else
-			rank[block] = if account.state == "unknown" or account.state == "blocked" then 2
-				elseif account.state == "spent" then (if account.rescue then 5 else 3)
-				else 6
-		end
-	end
-	local order = table.clone(blocks)
-	table.sort(order, function(a, b)
-		if rank[a] ~= rank[b] then
-			return rank[a] < rank[b]
-		end
-		return position[a] > position[b]
-	end)
-	for _, block in order do
-		local count, height = measure(blocks)
-		if count <= rowRoom and height <= heightRoom then
+	for index = #blocks, 1, -1 do
+		local lines, height = measure(blocks)
+		if lines <= rowRoom and height <= heightRoom then
 			return
 		end
-		if openId ~= identity(block.account) and not isPinned(block.account) then
-			block.hidden = true
-		end
+		blocks[index].hidden = openId ~= identity(blocks[index].account)
 	end
 end
 
-local function nowRows(card: { WidgetCardRow }, accounts: { Account }, headHeight: number, now: number)
+local function listRows(card: { WidgetCardRow }, accounts: { Account }, headHeight: number, now: number)
 	local blocks: { Block } = {}
 	for index, group in GROUPS do
 		local members: { Account } = {}
 		for _, account in accounts do
-			if (group.states :: { [string]: boolean })[account.state] then
+			if account.state == group.state then
 				table.insert(members, account)
 			end
 		end
@@ -660,200 +496,6 @@ local function nowRows(card: { WidgetCardRow }, accounts: { Account }, headHeigh
 	end
 end
 
----- the Past week tab ------------------------------------------------------
-
-local function localOffset(ms: number): number
-	local seconds = ms // 1000
-	-- `os.time` reads a date table as UTC, so local fields give the offset.
-	return (os.time(os.date("*t", seconds) :: any) - seconds) * 1000
-end
-
-local function midnightAfter(ms: number): number
-	local offset = localOffset(ms)
-	return ((ms + offset) // DAY + 1) * DAY - offset
-end
-
-local function share(fraction: number): string
-	return string.format("%d%%", if fraction > 0 then math.max(1, math.round(fraction * 100)) else 0)
-end
-
-type Member = { account: Account, days: { number }, sum: number }
-type Section = { provider: string, length: string, members: { Member }, shown: number }
-
-local function weekRows(card: { WidgetCardRow }, accounts: { Account }, headHeight: number, now: number)
-	if not history then
-		table.insert(card, {
-			id = "w-empty",
-			text = if historyFailed then "OMP could not read the past week." else "Reading the past week…",
-			tone = "muted",
-		})
-		return
-	end
-	-- Seven calendar days ending today.
-	local today = midnightAfter(now) - DAY
-	local starts = table.create(7, 0)
-	local axis: { WidgetCardBar } = {}
-	for day = 1, 7 do
-		starts[day] = midnightAfter(today - (7 - day) * DAY - 12 * HOUR)
-		axis[day] = { value = 0, title = os.date("%a", (starts[day] + 12 * HOUR) // 1000) :: string }
-	end
-
-	local sections: { Section } = {}
-	local unmatched = 0
-	for _, provider in PROVIDER_ORDER do
-		for _, length in { "7d", "30d" } do
-			local members: { Member } = {}
-			for _, account in accounts do
-				if account.provider ~= provider then
-					continue
-				end
-				-- The account's shared weekly or monthly limit; 5h and tier limits are not spending.
-				local shared: Window? = nil
-				for _, window in account.windows do
-					if not window.tiered and (window.name == "7d" or window.name == "30d")
-						and (not shared or (window.spanMs or 0) > (shared.spanMs or 0))
-					then
-						shared = window
-					end
-				end
-				if not shared or shared.name ~= length then
-					continue
-				end
-				local readings = shared.readings
-				if not readings then
-					unmatched += 1
-					continue
-				end
-				local member: Member = { account = account, days = table.create(7, 0), sum = 0 }
-				for day = 1, 7 do
-					member.days[day] = model.spent(readings, starts[day], if day == 7 then now else starts[day + 1])
-					member.sum += member.days[day]
-				end
-				table.insert(members, member)
-			end
-			if #members > 0 then
-				table.sort(members, function(a, b)
-					if a.sum ~= b.sum then
-						return a.sum > b.sum
-					end
-					return a.account.name < b.account.name
-				end)
-				table.insert(sections, { provider = provider, length = length, members = members, shown = #members })
-			end
-		end
-	end
-
-	table.insert(card, { id = "days", text = " ", chart = { series = axis, max = 1 } })
-
-	-- The smallest spenders fold first.
-	local function measure(): (number, number)
-		local count, height = 0, 26 + (if unmatched > 0 then 22 else 0)
-		for _, section in sections do
-			count += 2 + section.shown
-			height += 35 + 46 + 20 * section.shown
-			if section.shown < #section.members then
-				count += 1
-				height += 22
-			end
-		end
-		return count + (if unmatched > 0 then 1 else 0), height
-	end
-	while true do
-		local count, height = measure()
-		if count <= MAX_CARD_ROWS - #card - 1 and height <= MAX_CARD_HEIGHT - headHeight - 33 then
-			break
-		end
-		local smallest: Section? = nil
-		for _, section in sections do
-			if section.shown > 0
-				and (not smallest or section.members[section.shown].sum < smallest.members[smallest.shown].sum)
-			then
-				smallest = section
-			end
-		end
-		if not smallest then
-			break
-		end
-		smallest.shown -= 1
-	end
-
-	for _, section in sections do
-		local totals = table.create(7, 0)
-		local peak, accountPeak, total = 0, 0, 0
-		for _, member in section.members do
-			for day, value in member.days do
-				totals[day] += value
-				accountPeak = math.max(accountPeak, value)
-			end
-			total += member.sum
-		end
-		for _, value in totals do
-			peak = math.max(peak, value)
-		end
-		local unit = if section.length == "7d" then "weekly" else "monthly"
-		local key = section.provider .. section.length
-		table.insert(card, {
-			id = "w-head-" .. key,
-			heading = true,
-			text = (PROVIDERS[section.provider] :: any).name,
-			label = string.format("%.1f %s %s spent", total, unit, if string.format("%.1f", total) == "1.0" then "quota" else "quotas"),
-		})
-		local bars: { WidgetCardBar } = {}
-		for day = 1, 7 do
-			local named: { string } = {}
-			for _, member in section.members do
-				if member.days[day] >= 0.005 then
-					table.insert(named, member.account.name .. " " .. share(member.days[day]))
-				end
-			end
-			local date = os.date("%a %d %b", (starts[day] + 12 * HOUR) // 1000) :: string
-			local title = `{if day == 7 then "Today" else date}: {share(totals[day])} of one {unit} quota`
-			if #named > 0 then
-				title ..= ` ({table.concat(named, ", ")})`
-			end
-			bars[day] = { value = totals[day], title = clip(title) }
-		end
-		table.insert(card, {
-			id = "w-total-" .. key,
-			label = "All",
-			-- The heading gives the total; this is the height of the tallest bar.
-			text = "peak " .. share(peak),
-			chart = { series = bars, max = math.max(peak, 0.01) },
-		})
-		for index = 1, section.shown do
-			local member = section.members[index]
-			local days: { WidgetCardBar } = {}
-			for day = 1, 7 do
-				days[day] = {
-					value = member.days[day],
-					title = `{member.account.name}, {if day == 7 then "today" else axis[day].title}: {share(member.days[day])}`,
-				}
-			end
-			table.insert(card, {
-				id = "w-acct-" .. hashed(identity(member.account)),
-				label = clip(member.account.name),
-				text = share(member.sum),
-				chart = { series = days, max = math.max(accountPeak, 0.01) },
-			})
-		end
-		local hidden = #section.members - section.shown
-		if hidden > 0 then
-			table.insert(card, {
-				id = "w-fold-" .. key,
-				text = plural(hidden, "account that spent less", "accounts that spent less"),
-				tone = "muted",
-			})
-		end
-	end
-	if unmatched > 0 then
-		table.insert(card, {
-			id = "w-unmatched",
-			text = "No history for " .. plural(unmatched, "account", "accounts"),
-			tone = "muted",
-		})
-	end
-end
-
 ---- foot and bar -----------------------------------------------------------
 
 local function signedOutLine(): string?
@@ -887,66 +529,30 @@ local function footRow(accounts: { Account }, now: number): WidgetCardRow
 	return { id = "foot", heading = true, text = out or read, label = if out then read else nil }
 end
 
-local function barView(accounts: { Account }, found: Answer, now: number, card: { WidgetCardRow }): WidgetView
-	local old = if failure and rows then age(now, accounts) else nil
-	local stale = if old then ` · {old} old` else ""
-	if pinnedKey then
-		for _, account in accounts do
-			local binding = account.binding
-			if isPinned(account) and account.state == "blocked" then
-				return { text = `{account.name} · refused by its organisation`, tone = "muted", card = card }
-			elseif isPinned(account) and binding and binding.used then
-				local provider = PROVIDERS[account.provider]
-				local tone = rowTone(binding)
-				return {
-					text = `{account.name} {binding.name} {model.percent(binding.used)} · {timePhrase(binding, now, false)}{stale}`,
-					icon = if provider then provider.icon else nil,
-					value = binding.used,
-					tone = "pinned" .. (if tone then "-" .. tone else ""),
-					card = card,
-				}
-			end
-		end
-		return {
-			text = if not rows and not failure then "Reading quota…" else "Pinned account has no reading",
-			tone = "muted",
-			card = card,
-		}
-	end
+local function barView(accounts: { Account }, now: number, card: { WidgetCardRow }): WidgetView
 	if not rows then
 		return { text = if failure then "No quota reading" else "Reading quota…", tone = "muted", card = card }
 	elseif #accounts == 0 then
 		return { text = "No account signed in", tone = "muted", card = card }
 	end
-	local text, tone = if found.ready == 0 then "none ready" else `{found.ready} ready`, "calm"
-	local first = found.stopping[1]
-	if first then
-		text ..= ` · {first.name} {lasts(first.binding :: Window, now)}`
-		tone = "stopping"
-	elseif found.ready == 0 and found.nextBack and found.nextBack.backAt then
-		text ..= ` · {found.nextBack.name} back in {model.span(found.nextBack.backAt - now)}`
-		tone = "empty"
+	local parts: { string } = {}
+	for _, group in GROUPS do
+		local members = count(accounts, group.state)
+		if members > 0 and (group.state == "available" or group.state == "low" or #parts == 0) then
+			table.insert(parts, `{members} {group.short}`)
+		end
 	end
-	return { text = text .. stale, tone = tone, card = card }
+	if failure then
+		table.insert(parts, `{age(now, accounts)} old`)
+	end
+	return {
+		text = table.concat(parts, " · "),
+		tone = if count(accounts, "available") > 0 then "calm" elseif count(accounts, "low") > 0 then "low" else "empty",
+		card = card,
+	}
 end
 
 ---- state ------------------------------------------------------------------
-
-local function readPin(): boolean
-	local ok, key = pcall(tern.kv.get, PIN_STORE_KEY)
-	if not ok then
-		tern.log.warn("Could not read the OMP quota pin.")
-		return false
-	end
-	pinnedKey = if type(key) == "string" and #key == 64 and string.match(key, "^[0-9a-f]+$") then key else nil
-	return true
-end
-
-local function currentAccounts(now: number): { Account }
-	return model.accounts(rows or {}, now, function(row)
-		return if history and row.historyKey then history[row.historyKey] else nil
-	end)
-end
 
 -- Whether the current reading still offers this reset.
 local function offered(accounts: { Account }, target: string, credit: string, now: number): (Account?, SavedReset?)
@@ -965,36 +571,20 @@ end
 function widget.rebuild()
 	targets = {}
 	local now = os.time() * 1000
-	local accounts = currentAccounts(now)
+	local accounts = model.accounts(rows or {}, now)
 	-- A confirmation lapses with time or once its reset is no longer on offer.
 	if asking and (now - asking.at >= CONFIRM_MS or not offered(accounts, asking.target, asking.credit, now)) then
 		asking = nil
 	end
-	local found = answer(accounts)
-
-	local card = headRows(accounts, found, now)
-	local headHeight = 31 + 19 + 22 + 18 * (#card - 1)
+	local card = headRows(accounts, now)
 	if rows and #accounts > 0 then
-		table.insert(card, {
-			id = "tabs",
-			tabs = true,
-			actions = {
-				{ id = "now", label = "Now", selected = tab == "now" },
-				{ id = "week", label = "Past week", selected = tab == "week" },
-			},
-		})
-		headHeight += 34
-		if tab == "now" then
-			nowRows(card, accounts, headHeight, now)
-		else
-			weekRows(card, accounts, headHeight, now)
-		end
+		listRows(card, accounts, 31 + 26 * #card, now)
 	end
 	-- The head already says so when nothing was ever read.
 	if rows then
 		table.insert(card, footRow(accounts, now))
 	end
-	view = barView(accounts, found, now, card)
+	view = barView(accounts, now, card)
 end
 
 local function redraw()
@@ -1002,7 +592,7 @@ local function redraw()
 	tern.chrome.refresh()
 end
 
--- Leaving an account or a tab drops its confirmation and the outcomes it showed;
+-- Leaving an account drops its confirmation and the outcomes it showed;
 -- an outcome that arrives after it closed waits for it to open again.
 local function leave()
 	asking = nil
@@ -1040,17 +630,6 @@ local function onAction(event: WidgetActionEvent): boolean
 	if event.widget ~= WIDGET_ID then
 		return false
 	end
-	if event.row == "tabs" then
-		if event.act ~= "now" and event.act ~= "week" then
-			return false
-		end
-		if tab ~= event.act then
-			leave()
-			tab = event.act
-		end
-		redraw()
-		return true
-	end
 	local acts = targets[event.row]
 	local action = acts and acts[event.act]
 	if not action then
@@ -1060,25 +639,12 @@ local function onAction(event: WidgetActionEvent): boolean
 	if event.act == "open" then
 		leave()
 		openId = if openId == action.account then nil else action.account
-	elseif event.act == "pin" or event.act == "unpin" then
-		if not readPin() then
-			return false
-		end
-		local key = if event.act == "pin" then action.key else nil
-		-- If the persisted pin changed, don't clear another account's pin.
-		if event.act == "pin" or action.key == pinnedKey then
-			if not pcall(tern.kv.set, PIN_STORE_KEY, key) then
-				tern.log.warn("Could not save the OMP quota pin.")
-				return false
-			end
-			pinnedKey = key
-		end
 	elseif event.act == "cancel" then
 		asking = nil
 	elseif action.target and action.credit and not busy then
 		local target, credit = action.target, action.credit
 		local now = os.time() * 1000
-		local account, saved = offered(currentAccounts(now), target, credit, now)
+		local account, saved = offered(model.accounts(rows or {}, now), target, credit, now)
 		if not account or not saved or unread[spendKey(target, credit)] then
 			return false
 		end
@@ -1121,14 +687,13 @@ end
 -- `refresh` takes a fresh reading at once.
 function widget.register(refresh: () -> ())
 	refreshNow = refresh
-	readPin()
 	widget.rebuild()
 	tern.on("widget_action", onAction)
 	tern.chrome.widget(WIDGET_ID, {
 		name = "OMP Quota",
-		description = "Accounts ready and the first to run out, or the pinned account",
+		description = "How much of each OMP account's quota is used",
 		icon = "gauge",
-		styles = { "bar", "text" },
+		styles = { "text" },
 		render = function()
 			return view
 		end,
@@ -1152,15 +717,6 @@ function widget.update(reported: { any }?, reason: string?, reportedSignedOut: {
 	else
 		failure = reason or "OMP returned no usage."
 	end
-	readPin()
-	widget.rebuild()
-end
-
-function widget.history(reported: quota.History?)
-	if reported then
-		history = reported
-	end
-	historyFailed = reported == nil
 	widget.rebuild()
 end
 

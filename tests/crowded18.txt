@@ -1,4 +1,4 @@
-# 18 accounts and seven signed-out logins: now, one opened, the past week.
+# 18 accounts and seven signed-out logins: the list, then one opened.
 # fixture: crowded18
 size 900 900
 ready
@@ -12,10 +12,3 @@ click .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'] > .wgc-
 shot settle
 wait 1500
 shot open
-click .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'] > .wgc-plugin-act
-shot settle
-wait 1500
-click .wgc[data-widget='omp-quota/usage'] .wgc-plugin-tabs button:nth-child(2)
-shot settle
-wait 1500
-shot week

@@ -45,7 +45,7 @@ local require = function(path) return modules[path] end
 TERN
 module() {
 	echo "modules['./$1'] = (function()"
-	sed 's/^export type/type/; s/\(quota\|model\)\.\(History\|Outcome\|Account\|Window\|SavedReset\|Reading\)/any/g; /^type [A-Za-z]* = any$/!b' "$root/$1.luau"
+	sed 's/^export type/type/; s/\(quota\|model\)\.\(Outcome\|Account\|Window\|SavedReset\)/any/g; /^type [A-Za-z]* = any$/!b' "$root/$1.luau"
 	echo "end)()"
 	echo "local $1 = modules['./$1']"
 }

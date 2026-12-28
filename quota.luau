@@ -30,10 +30,6 @@ type Attempt = Before & { target: string, credit: string, settlesAt: number, sur
 -- is not offered again before a later reading tells.
 export type Outcome = "spent" | "refused" | "unknown"
 
--- One recorded reading of a limit, oldest first in a history.
-export type Reading = { at: number, used: number, resetsAt: number? }
-export type History = { [string]: { Reading } }
-
 type Row = {
 	provider: string,
 	account: number,
@@ -48,8 +44,6 @@ type Row = {
 	resetTarget: string?,
 	status: string?,
 	limitId: string?,
-	-- This limit's readings in a `History`.
-	historyKey: string?,
 	-- Whether it stops everything the account does, not one model or extra usage.
 	shared: boolean,
 	-- The organisation's policy refuses this account, whatever its quota.
@@ -317,23 +311,6 @@ local function savedResets(provider: string, details: unknown): { SavedReset }
 	return saved
 end
 
--- OMP names an account in its history by every identity it knows of it, so two
--- subscriptions under one address stay apart.
-local function historyOwner(provider: string, metadata: any): string?
-	local account, email, org = metadata.accountId, metadata.email, metadata.orgId
-	local parts = { "oauth" }
-	if type(account) == "string" and account ~= "" then
-		table.insert(parts, "account:" .. account)
-	end
-	if type(email) == "string" and email ~= "" then
-		table.insert(parts, "email:" .. email)
-	end
-	if type(org) == "string" and org ~= "" then
-		table.insert(parts, "org:" .. org)
-	end
-	return if #parts > 1 then provider .. "\0" .. string.lower(table.concat(parts, "|")) else nil
-end
-
 local function policyKey(provider: string, identity: any): string
 	return table.concat({ provider, tostring(identity.accountId), string.lower(tostring(identity.email)), tostring(identity.orgId) }, "\0")
 end
@@ -418,7 +395,6 @@ local function parseUsage(stdout: string): ({ Row }?, string?, { SignedOut }?)
 			end
 			settle(resetTarget, measuredAt, saved, usedBy)
 		end
-		local owner = historyOwner(provider, metadata)
 		local blocked = rejected[policyKey(provider, if entry.status then report else metadata)] == true
 
 		if not entry.status and type(report.limits) == "table" then
@@ -448,7 +424,6 @@ local function parseUsage(stdout: string): ({ Row }?, string?, { SignedOut }?)
 					savedResets = saved,
 					resetTarget = resetTarget,
 					limitId = limitId,
-					historyKey = if owner and limitId then owner .. "\0" .. limitId else nil,
 					shared = type(limit.scope) == "table" and limit.scope.shared == true,
 					blocked = blocked,
 					status = status,
@@ -548,40 +523,6 @@ function quota.fetch(callback: Callback)
 		else
 			callback(nil, reason)
 		end
-	end)
-end
-
-function quota.fetchHistory(callback: (history: History?) -> ())
-	run({ "usage", "--history", "--days", "7", "--json", "--no-extensions" }, 30000, function(exit)
-		local decoded, payload = pcall(tern.json.decode, if exit and not failure(exit) then exit.stdout else "")
-		if not decoded or type(payload) ~= "table" or type(payload.entries) ~= "table" then
-			callback(nil)
-			return
-		end
-		local history: History = {}
-		for _, entry in ipairs(payload.entries) do
-			if type(entry) ~= "table" or type(entry.provider) ~= "string" or type(entry.accountKey) ~= "string"
-				or type(entry.limitId) ~= "string"
-			then
-				continue
-			end
-			local at, used = finiteNumber(entry.recordedAt), finiteNumber(entry.usedFraction)
-			if at and used then
-				local key = entry.provider .. "\0" .. string.lower(entry.accountKey) .. "\0" .. entry.limitId
-				local readings = history[key]
-				if not readings then
-					readings = {}
-					history[key] = readings
-				end
-				table.insert(readings, { at = at, used = math.clamp(used, 0, 1), resetsAt = finiteNumber(entry.resetsAt) })
-			end
-		end
-		for _, readings in history do
-			table.sort(readings, function(a, b)
-				return a.at < b.at
-			end)
-		end
-		callback(history)
 	end)
 end
 

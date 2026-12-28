@@ -79,32 +79,10 @@ same(failing({ status = 1 }), "omp failed (exit 1)", "exit code")
 same(failing({ status = -1, timed_out = true }), "omp timed out", "timeout")
 same(failing({ stdout = "not json" }), "OMP returned invalid usage JSON.", "bad JSON")
 
--- Two subscriptions under one address keep their own history.
-local both = read({ reports = { report("a", "org-1"), report("a", "org-2") } })
-local history
-local function entry(org, used, extra)
-	local result = { provider = "anthropic", accountKey = "oauth|account:acct-a|email:one@example.com|org:" .. org,
-		limitId = "anthropic:7d", recordedAt = now, usedFraction = used }
-	for key, value in extra or {} do
-		result[key] = value
-	end
-	return result
-end
-quota.fetchHistory(function(got) history = got end)
-answer(json({ entries = { entry("org-1", 0.2), entry("org-2", 0.8), entry("org-1", 0.3, { limitId = true }), false } }))
-same(history[both[1].historyKey][1].used, 0.2, "first subscription")
-same(history[both[3].historyKey][1].used, 0.8, "second subscription")
-same(#history[both[1].historyKey], 1, "a malformed entry is skipped")
-
 -- The policy names one organisation of an address, not all of them.
 same(read({ reports = { report("a", "org-2") }, orgPolicyRejectedAccounts = {
 	{ provider = "anthropic", accountId = "acct-a", email = "one@example.com", orgId = "org-1" } } })[1].blocked, false, "another organisation")
 same(read({ reports = { report("a", "org-1", { metadata = { email = "one@example.com", credentialId = 1.5 } }) } })[1].resetTarget, nil, "bad credential id")
-quota.fetchHistory(function(got) history = got end)
-answer(json({ entries = { entry("org-1", 0.9, { recordedAt = now }), entry("org-1", 0.1, { recordedAt = now - 5, resetsAt = now - 1 }) } }))
-same(history[both[1].historyKey][1].used, 0.1, "oldest first")
-same(history[both[1].historyKey][1].resetsAt, now - 1, "keeps when it resets")
-
 -- Spending: what is known afterwards decides whether it may be offered again.
 local BEFORE = { remaining = 1, limitId = "anthropic:7d", used = 0.8, resetsAt = now + 60 * HOUR }
 local function spend(exit, before)

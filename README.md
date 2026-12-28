@@ -21,6 +21,9 @@ account, from the emptiest to the fullest.
   the account back, the time is that limit's: `5h back in 2h12m`. A model family
   with its own limit (Fable) gets a line of its own only when that limit is used
   up.
+- A blue sign marks quota about to be lost: the weekly or monthly limit is in the
+  last 15% of its window and at least 30% is unused. Rest the pointer on it, or
+  open the account, to read how much and when.
 - Click an account to see its other limits and its saved resets.
 - At the foot: signed-out logins and the age of the reading.
 

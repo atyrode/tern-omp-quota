@@ -30,6 +30,13 @@ short)
 			scope: { shared: true }, window: { durationMs: 18000000, resetsAt: ($now + h * 3600000 + 30000) }, amount: { usedFraction: used } };
 		.reports[2].limits[0] = five(0.94; 0.7) | .reports[3].limits = [five(1; 2.2)] + .reports[3].limits'
 	;;
+# Much of a week and of a month left, and their resets near.
+unused)
+	read_fixture usage 0 | jq --argjson now "$(date +%s)000" '
+		(.reports[3].limits[0], .reports[5].limits[0]) |= (.status = "ok") |
+		.reports[3].limits[0].amount.usedFraction = 0.29 | .reports[3].limits[0].window.resetsAt = $now + 30030000 |
+		.reports[5].limits[0].amount.usedFraction = 0.45 | .reports[5].limits[0].window.resetsAt = $now + 194430000'
+	;;
 # A reading six minutes old; after a refused reset the next one fails.
 stale)
 	if [ -e "$state/fail-next" ]; then

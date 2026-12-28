@@ -1,7 +1,8 @@
 # A week of hourly readings in the shape of `omp usage --history --json`.
 def reading(name; id; title; h; used):
   { recordedAt: ($now - h * 3600000), provider: (id | split(":")[0]), email: (name + "@example.com"),
-    accountId: ("acct-" + name), limitId: id, label: title, usedFraction: used,
+    accountId: ("acct-" + name),
+    accountKey: ("oauth|account:acct-" + name + "|email:" + name + "@example.com"), limitId: id, label: title, usedFraction: used,
     status: (if used >= 1 then "exhausted" elif used >= 0.9 then "warning" else "ok" end) };
 # Work comes in days: a slow night, a busy afternoon.
 def ramp(h; span; top): ([0, ([1, (span - h) / span] | min)] | max) as $x

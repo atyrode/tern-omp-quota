@@ -3,7 +3,7 @@
 def hours(h): $now + (h * 3600000 | floor) + 30000;
 def iso(ms): ms / 1000 | floor | todate;
 def limit(id; title; span; used; h; tier):
-  { id: id, label: title, scope: { tier: tier },
+  { id: id, label: title, scope: { tier: tier, shared: (tier == null) },
     window: { durationMs: (span * 3600000), resetsAt: hours(h) },
     amount: { usedFraction: used },
     status: (if used >= 1 then "exhausted" elif used >= 0.9 then "warning" else "ok" end) };

@@ -6,6 +6,7 @@
     | (if $name | IN("garlic", "iris", "kelp", "olive") then { provider: "openai-codex", limitId: "openai-codex:primary" }
        else { provider: "anthropic", limitId: "anthropic:7d" } end)
     + { recordedAt: ($now - $step * 4 * 3600000), email: ($name + "@example.com"),
+        accountKey: ("oauth|account:acct-" + $name + "|email:" + $name + "@example.com"),
         # Work comes in days, on a different one for each account.
         usedFraction: ($top * ([41 - $step - ($account.key % 5) * 4, 0] | max) / (41 - ($account.key % 5) * 4)
           | . * 12 | floor / 12) } ] }

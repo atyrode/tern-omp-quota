@@ -43,15 +43,16 @@ why.
 account would run out before its limit resets.
 
 - **5h and 7d limits:** it assumes the rest of the window is spent at the same
-  average pace as the part already passed. It says nothing until 5% of the
-  window has passed, or while use is within 5 points of the time passed.
+  average pace as the part since its last reset. It says nothing until 5% of the
+  window has passed, or, below 90% used, while use is within 5 points of the
+  time passed.
 - **30d limits:** it uses the average pace of the readings OMP recorded over the
-  last seven days. It needs at least one day of them and 2% spent.
+  last seven days, since the last reset among them. It needs at least one day
+  of them and 2% spent.
 
 A burst of work, a quiet night or a change of model all make it wrong. An
 account that is at least 90% used is listed under *Running out* even without an
-estimate. Two subscriptions under one email address cannot be told apart in
-OMP's history, so they get no monthly estimate and no past week.
+estimate.
 
 ## Saved resets
 
@@ -61,8 +62,9 @@ now.
 
 **Using one cannot be undone.** *Use reset* only asks; *Use it* on the same line
 then runs `omp usage reset` for that reset on the host. The question goes away
-after 15 seconds, or when you close the account or change tab. Nothing uses a
-reset by itself.
+after 15 seconds, or when you close the account or change tab. This plugin never
+uses a reset by itself. When OMP cannot confirm what happened, the card says so
+and does not offer that reset again until a newer reading still lists it.
 
 ## Install
 
@@ -96,12 +98,11 @@ tern plugin unlink omp-quota  # remove it and stop polling
 ## Tests
 
 ```sh
-luau-compile --null *.luau
-luau tests/model.luau
+tests/unit.sh
 tests/render.sh /tmp/omp-quota-shots
 ```
 
-The last command renders every `tests/*.txt` state offscreen, light and dark,
+The first checks the data layer and needs `luau`. The second renders every `tests/*.txt` state offscreen, light and dark,
 with made-up accounts from `tests/fixtures`. It needs `tern`, `jq` and a Vulkan
 driver (Mesa's software one will do). The stand-in `tests/bin/omp` answers
 instead of the real one and never spends a reset. To render one state:

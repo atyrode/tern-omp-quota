@@ -15,7 +15,8 @@ case " $* " in
 	# "reset-ok" pretends it worked, to show that outcome; anything else refuses.
 	[ "$name" = reset-ok ] && exit 0
 	[ "$name" != stale ] || : > "$state/fail-next"
-	echo "refusing to spend a reset in a render" >&2
+	[ "$name" != unconfirmed ] || { echo "Couldn't confirm whether the reset applied" >&2; exit 1; }
+	echo "This is a stand-in: nothing was spent" >&2
 	exit 3
 	;;
 *" --history "*)
@@ -27,7 +28,7 @@ case " $* " in
 esac
 case $name in
 loading) sleep 20 ;;
-reset-ok) read_fixture usage 0 ;;
+reset-ok | unconfirmed) read_fixture usage 0 ;;
 # A reading six minutes old; after a refused reset the next one fails.
 stale)
 	if [ -e "$state/fail-next" ]; then

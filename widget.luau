@@ -40,7 +40,7 @@ type Button = { id: string, label: string, selected: boolean? }
 type Action = { account: string, key: string?, target: string?, credit: string? }
 type Spend = { target: string, credit: string }
 type Ask = { target: string, credit: string, row: string, at: number }
-type Result = { ok: boolean, reason: string?, account: string, clears: string }
+type Result = { outcome: quota.Outcome, reason: string?, account: string, clears: string }
 -- One account's lines on the card, and their height in px.
 type Block = { account: Account, rows: { WidgetCardRow }, height: number, hidden: boolean, group: number }
 
@@ -59,7 +59,7 @@ local pinnedKey: string? = nil
 local asking: Ask? = nil
 local busy: Spend? = nil
 local results: { [string]: Result } = {}
--- Resets spent since the last good reading, which may still offer them.
+-- Resets tried since the last good reading, which may still offer them.
 local unread: { [string]: boolean } = {}
 local refreshNow: () -> () = function() end
 
@@ -186,7 +186,16 @@ local function clearsWords(saved: SavedReset): string
 end
 
 local function spendable(account: Account, saved: SavedReset, now: number): boolean
-	return saved.usable and account.resetTarget ~= nil and (not saved.expiresAt or saved.expiresAt > now)
+	return saved.usable and not saved.settling and account.resetTarget ~= nil
+		and (not saved.expiresAt or saved.expiresAt > now)
+end
+
+local function usedWords(result: Result): string
+	return `Reset used: it cleared {result.clears}`
+end
+
+local function refusedWords(result: Result): string
+	return clip(`Reset not used: {result.reason or "omp gave no reason"}`)
 end
 
 type Entry = { row: WidgetCardRow, actions: { { button: Button, action: Action } }?, height: number }
@@ -211,19 +220,23 @@ local function resetEntry(account: Account, saved: SavedReset, now: number): Ent
 			-- Counted as one line, so that asking never folds an account away.
 			height = 24,
 		}
-	elseif result and result.ok then
-		return { row = { id = id .. "-done", text = `Reset used: it cleared {result.clears}` }, height = 24 }
-	elseif unread[key] then
-		return { row = { id = id .. "-done", text = "Reset used. Waiting for a new reading.", tone = "muted" }, height = 24 }
+	elseif result and result.outcome == "spent" then
+		return { row = { id = id .. "-done", text = usedWords(result) }, height = 24 }
+	elseif saved.settling or unread[key] then
+		return {
+			row = { id = id .. "-done", text = "This reset may have been used. Waiting for a newer reading.", tone = "warn" },
+			height = 24,
+		}
 	end
 
 	local offer: { { button: Button, action: Action } }? = nil
 	if busy == nil and spendable(account, saved, now) then
 		offer = { { button = { id = "ask", label = "Use reset" }, action = who } }
 	end
-	if result then
+	-- A later reading that still offers an unconfirmed reset settles it.
+	if result and result.outcome == "refused" then
 		return {
-			row = { id = id .. "-failed", text = clip(`Reset failed: {result.reason or "omp gave no reason"}`), tone = "error" },
+			row = { id = id .. "-failed", text = refusedWords(result), tone = "error" },
 			actions = offer,
 			height = 24,
 		}
@@ -290,13 +303,17 @@ local function detailEntries(account: Account, now: number): { Entry }
 			more += 1
 		end
 	end
-	-- A spent reset leaves the reading; its outcome stays until the account closes.
+	-- A spent reset leaves the reading; its outcome stays until the account
+	-- closes. One that OMP could not confirm was spent if it left too.
 	for key, result in results do
 		if result.account == identity(account) and not listed[key] then
-			local text = if result.ok then `Reset used: it cleared {result.clears}`
-				else `Reset failed: {result.reason or "omp gave no reason"}`
+			local refused = result.outcome == "refused"
 			table.insert(entries, {
-				row = { id = "r-" .. hashed(key) .. "-done", text = clip(text), tone = if result.ok then nil else "error" },
+				row = {
+					id = "r-" .. hashed(key) .. "-done",
+					text = if refused then refusedWords(result) else usedWords(result),
+					tone = if refused then "error" else nil,
+				},
 				height = 24,
 			})
 		end
@@ -329,8 +346,10 @@ local function accountBlock(account: Account, group: number, now: number): Block
 		rows = { {
 			id = id,
 			label = label,
-			text = if binding then timePhrase(binding, now, false) else "no reading",
-			tone = if binding then rowTone(binding) else "muted",
+			text = if account.state == "blocked" then "refused by its organisation"
+				elseif binding then timePhrase(binding, now, false)
+				else "no reading",
+			tone = if account.state == "blocked" or not binding then "muted" else rowTone(binding),
 			chart = if binding then meter(binding) else nil,
 			actions = { { id = "open", label = clip(account.name), selected = open } },
 		} },
@@ -357,10 +376,10 @@ local function accountBlock(account: Account, group: number, now: number): Block
 			block.height += entry.height
 		end
 		block.height += 8
-	elseif account.state ~= "spent" then
+	elseif account.state ~= "spent" and account.state ~= "blocked" then
 		-- A model family's spent limit stops that family on a usable account.
 		for index, window in account.windows do
-			if window.tiered and window.level == "error" then
+			if window.tier and window ~= binding and window.level == "error" then
 				local tierSlug, tierLabel = windowParts(window)
 				table.insert(block.rows, {
 					id = `t-w{tierSlug}-{index}-{hashed(identity(account))}`,
@@ -382,6 +401,7 @@ local GROUPS = {
 	{ id = "g-out", title = "Running out", states = { running = true, low = true }, short = "running out" },
 	{ id = "g-ready", title = "Ready", states = { ready = true }, short = "ready" },
 	{ id = "g-spent", title = "Used up", states = { spent = true }, short = "used up" },
+	{ id = "g-blocked", title = "Not allowed", states = { blocked = true }, short = "not allowed" },
 	{ id = "g-unknown", title = "No reading", states = { unknown = true }, short = "without a reading" },
 }
 
@@ -433,7 +453,7 @@ local function answer(accounts: { Account }): Answer
 			found.lowest = account
 		end
 		local binding = account.binding
-		if account.state ~= "spent" and binding and binding.runsOutAt then
+		if (account.state == "running" or account.state == "low") and binding and binding.runsOutAt then
 			table.insert(found.stopping, account)
 		end
 		if account.rescue and (account.state == "running" or account.state == "low" or account.state == "spent") then
@@ -560,7 +580,7 @@ local function fold(blocks: { Block }, rowRoom: number, heightRoom: number)
 			ready += 1
 			rank[block] = if ready <= KEPT_READY then 4 else 1
 		else
-			rank[block] = if account.state == "unknown" then 2
+			rank[block] = if account.state == "unknown" or account.state == "blocked" then 2
 				elseif account.state == "spent" then (if account.rescue then 5 else 3)
 				else 6
 		end
@@ -647,31 +667,6 @@ local function share(fraction: number): string
 	return string.format("%d%%", if fraction > 0 then math.max(1, math.round(fraction * 100)) else 0)
 end
 
--- Two subscriptions under one address cannot be told apart in the history.
-local function ambiguousKeys(): { [string]: boolean }
-	local owner: { [string]: number } = {}
-	local ambiguous: { [string]: boolean } = {}
-	for _, row in rows or {} do
-		if row.accountEmail and row.limitId then
-			local key = quota.historyKey(row.provider, row.accountEmail, row.limitId)
-			local ordinal = owner[key]
-			if ordinal and ordinal ~= row.account then
-				ambiguous[key] = true
-			end
-			owner[key] = row.account
-		end
-	end
-	return ambiguous
-end
-
-local function readingsOf(ambiguous: { [string]: boolean }, provider: string, email: string?, limitId: string?): { quota.Reading }?
-	if not history or not email or not limitId then
-		return nil
-	end
-	local key = quota.historyKey(provider, email, limitId)
-	return if ambiguous[key] then nil else history[key]
-end
-
 type Member = { account: Account, days: { number }, sum: number }
 type Section = { provider: string, length: string, members: { Member }, shown: number }
 
@@ -693,7 +688,6 @@ local function weekRows(card: { WidgetCardRow }, accounts: { Account }, headHeig
 		axis[day] = { value = 0, title = os.date("%a", (starts[day] + 12 * HOUR) // 1000) :: string }
 	end
 
-	local ambiguous = ambiguousKeys()
 	local sections: { Section } = {}
 	local unmatched = 0
 	for _, provider in PROVIDER_ORDER do
@@ -715,7 +709,7 @@ local function weekRows(card: { WidgetCardRow }, accounts: { Account }, headHeig
 				if not shared or shared.name ~= length then
 					continue
 				end
-				local readings = readingsOf(ambiguous, provider, account.email, shared.limitId)
+				local readings = shared.readings
 				if not readings then
 					unmatched += 1
 					continue
@@ -937,9 +931,8 @@ local function readPin(): boolean
 end
 
 local function currentAccounts(now: number): { Account }
-	local ambiguous = ambiguousKeys()
 	return model.accounts(rows or {}, now, function(row)
-		return readingsOf(ambiguous, row.provider, row.accountEmail, row.limitId)
+		return if history and row.historyKey then history[row.historyKey] else nil
 	end)
 end
 
@@ -1013,10 +1006,10 @@ local function spend(target: string, credit: string, account: string, clears: st
 	local key = spendKey(target, credit)
 	results[key] = nil
 	redraw()
-	quota.spendReset(target, credit, function(ok, reason)
+	quota.spendReset(target, credit, function(outcome, reason)
 		busy = nil
-		results[key] = { ok = ok, reason = reason, account = account, clears = clears }
-		if ok then
+		results[key] = { outcome = outcome, reason = reason, account = account, clears = clears }
+		if outcome ~= "refused" then
 			unread[key] = true
 		end
 		redraw()

@@ -1,0 +1,7 @@
+schema = 1
+id = "omp-quota"
+name = "OMP Quota"
+version = "0.6.0"
+description = "Status widget for Anthropic and OpenAI quota with manual account pinning."
+host = "host.luau"
+styles = ["card.css"]

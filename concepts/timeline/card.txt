@@ -1,0 +1,38 @@
+# The status line, the card ahead, the past week, and an opened account.
+# Offscreen, an open card is not read again after a click: close and reopen it.
+size 900 900
+ready
+plugins load @PACKAGE@
+widgets set omp-quota/usage@graph spacer clock
+wait 1500
+shot bar
+widgets card omp-quota/usage
+wait 500
+shot card
+click ".wgc-plugin-tabs button:nth-child(2)"
+wait 300
+widgets card
+wait 300
+widgets card omp-quota/usage
+wait 500
+shot week
+click ".wgc-plugin-tabs button:nth-child(1)"
+wait 300
+widgets card
+wait 300
+widgets card omp-quota/usage
+wait 500
+click ".wgc-plugin-row[data-id^='lane.'] .wgc-plugin-act"
+wait 300
+widgets card
+wait 300
+widgets card omp-quota/usage
+wait 500
+shot detail
+click ".wgc-plugin-row[data-id^='detail.pin.'] .wgc-plugin-act"
+wait 300
+widgets card
+wait 300
+widgets card omp-quota/usage
+wait 500
+shot pinned

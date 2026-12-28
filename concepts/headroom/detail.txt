@@ -1,0 +1,14 @@
+# An opened account, then pinned to the bar.
+size 900 900
+ready
+plugins load @PACKAGE@
+widgets set omp-quota/usage spacer clock
+wait 1500
+widgets card omp-quota/usage
+wait 500
+click .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'] > .wgc-plugin-act
+wait 800
+shot detail
+click .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='d-top'] > .wgc-plugin-act
+wait 800
+shot pinned

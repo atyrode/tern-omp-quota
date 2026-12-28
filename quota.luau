@@ -10,10 +10,16 @@ type Row = {
 	resetsAt: number?,
 	credits: number?,
 	creditExpiries: { number }?,
+	redeemable: number?,
 	status: string?,
+	tier: string?,
+	spanMs: number?,
+	measuredAt: number?,
 }
 
-type Callback = (rows: { Row }?, reason: string?) -> ()
+type SignedOut = { provider: string, email: string? }
+
+type Callback = (rows: { Row }?, reason: string?, signedOut: { SignedOut }?) -> ()
 
 type Account = {
 	provider: string,
@@ -185,7 +191,7 @@ local function parseCreditExpiries(provider: string, details: { unknown }): { nu
 	return expiries
 end
 
-local function parseUsage(stdout: string): ({ Row }?, string?)
+local function parseUsage(stdout: string): ({ Row }?, string?, { SignedOut }?)
 	if not string.find(stdout, "%S") then
 		return nil, "OMP returned no usage data."
 	end
@@ -241,6 +247,8 @@ local function parseUsage(stdout: string): ({ Row }?, string?)
 		if credits and (credits < 0 or credits % 1 ~= 0) then
 			credits = nil
 		end
+		local redeemable = if credits then finiteNumber(resetCredits.redeemableCount) else nil
+		local measuredAt = finiteNumber(report.fetchedAt)
 		local creditExpiries =
 			if credits and credits > 0 and type(resetCredits.credits) == "table"
 				then parseCreditExpiries(provider, resetCredits.credits)
@@ -254,6 +262,8 @@ local function parseUsage(stdout: string): ({ Row }?, string?)
 				local amount, window = limit.amount, limit.window
 				local used = if type(amount) == "table" then finiteNumber(amount.usedFraction) else nil
 				local resetsAt = if type(window) == "table" then finiteNumber(window.resetsAt) else nil
+				local spanMs = if type(window) == "table" then finiteNumber(window.durationMs) else nil
+				local tier = if type(limit.scope) == "table" then limit.scope.tier else nil
 				local status = limit.status
 				if status ~= "ok" and status ~= "warning" and status ~= "exhausted" then
 					status = if status == "unknown" or used == nil then "unknown" else nil
@@ -268,7 +278,11 @@ local function parseUsage(stdout: string): ({ Row }?, string?)
 					resetsAt = resetsAt,
 					credits = credits,
 					creditExpiries = creditExpiries,
+					redeemable = redeemable,
 					status = status,
+					tier = if type(tier) == "string" and tier ~= "" then tier else nil,
+					spanMs = if spanMs and spanMs > 0 then spanMs else nil,
+					measuredAt = measuredAt,
 				})
 			end
 		end
@@ -281,15 +295,29 @@ local function parseUsage(stdout: string): ({ Row }?, string?)
 				label = "",
 				credits = credits,
 				creditExpiries = creditExpiries,
+				redeemable = redeemable,
 				status = entry.status or "unknown",
+				measuredAt = measuredAt,
 			})
 		end
 	end
 
-	if #rows == 0 then
+	local signedOut: { SignedOut } = {}
+	if type(payload.disabledCredentials) == "table" then
+		for _, credential in ipairs(payload.disabledCredentials) do
+			if type(credential) == "table" and type(credential.provider) == "string" then
+				table.insert(signedOut, {
+					provider = credential.provider,
+					email = if emailIdentity(credential.email) then credential.email else nil,
+				})
+			end
+		end
+	end
+
+	if #rows == 0 and #signedOut == 0 then
 		return nil, "OMP reported no Anthropic or OpenAI quota windows."
 	end
-	return rows, nil
+	return rows, nil, signedOut
 end
 
 local function profileExecutable(): string?

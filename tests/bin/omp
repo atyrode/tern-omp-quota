@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stand-in for `omp` in offscreen renders: made-up accounts, resets relative to now.
+set -eu
+here=$(CDPATH= cd -- "${0%/*}" && pwd)
+case " $* " in
+*" --history "*) fixture=history ;;
+*) fixture=${OMP_QUOTA_FIXTURE:-usage} ;;
+esac
+exec jq --argjson now "$(date +%s)000" -f "$here/../fixtures/$fixture.jq" -n

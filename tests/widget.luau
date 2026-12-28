@@ -97,6 +97,15 @@ same(find("%-done").actions, nil, "not offered")
 widget.update(nil, "omp timed out")
 same(find("%-done").actions, nil, "nor after a failed reading")
 
+local _, attempt = next(store.resetAttempts)
+same(attempt.used, 1, "remembers how full the limit was")
+same(attempt.limitId, "anthropic:7d", "and which limit")
+local real = quota.verdict
+quota.verdict = function() return "spent" end
+widget.update({ row(1, "ready", { credits = 0, savedResets = {} }) }, nil, {})
+same(find("%-done").text, "Reset used: it cleared 7d", "the next reading's word")
+quota.verdict = real
+
 -- A question lapses, and an old row does nothing.
 widget.update({ row(3, "spent") }, nil, {})
 click(find("^a%-"), "open")

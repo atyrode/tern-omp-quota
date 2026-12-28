@@ -143,6 +143,7 @@ local UNKNOWN = { status = 1, stderr = "couldn't confirm whether the reset appli
 same(spend(UNKNOWN), "unknown", "unconfirmed")
 same(reading(now - 1000, 0.8, 1).settling, true, "not offered before a later reading")
 same(verdict(), "unknown", "an older reading tells nothing")
+same(reading(now + 5000, 0.8, 1).settling, true, "nor does one taken just after omp gave up")
 same(reading(later, 0.81, 1).settling, false, "offered again once a later reading shows nothing changed")
 same(verdict(), "refused", "it was not used")
 

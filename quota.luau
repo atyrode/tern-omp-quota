@@ -3,6 +3,8 @@ local quota = {}
 local ATTEMPTS_KEY = "resetAttempts"
 local ATTEMPT_KEPT_MS = 86400000
 local SPEND_TIMEOUT_MS = 90000
+-- A provider can still apply a reset this long after omp gave up on it.
+local LATE_MS = 60000
 
 -- A banked reset: which limits it clears (nil when the provider does not say).
 type SavedReset = {
@@ -613,7 +615,7 @@ function quota.spendReset(target: string, creditId: string, before: Before, call
 		end
 		local said = string.lower(exit.stderr .. exit.stdout)
 		if exit.timed_out or exit.status < 0 then
-			mark(os.time() * 1000, false)
+			mark(os.time() * 1000 + LATE_MS, false)
 			callback("unknown")
 		elseif exit.status == 0 then
 			mark(os.time() * 1000, true)
@@ -622,7 +624,7 @@ function quota.spendReset(target: string, creditId: string, before: Before, call
 			mark(nil, false)
 			callback("refused", "OMP refused it")
 		else
-			mark(os.time() * 1000, false)
+			mark(os.time() * 1000 + LATE_MS, false)
 			callback("unknown")
 		end
 	end)

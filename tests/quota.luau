@@ -179,6 +179,9 @@ same(march.spanMs, 28 * 24 * HOUR, "February's length")
 same(march.monthly, true, "a calendar month")
 same(march.shared, true, "one allowance for every model")
 same(allowance(os.time({ year = 2027, month = 1, day = 1, hour = 8 }) * 1000).spanMs, 31 * 24 * HOUR, "over the new year")
+same(allowance(os.time({ year = 2027, month = 3, day = 31, hour = 8 }) * 1000).spanMs, 31 * 24 * HOUR, "from February's last day")
+same(allowance(0).spanMs, nil, "no month before the first one")
+same(allowance(-62135596800000).spanMs, nil, "no date at all")
 
 -- Antigravity: a second program beside OMP, which never holds OMP's reading back.
 agyInstalled = true
@@ -189,7 +192,7 @@ local function beside(exit)
 	end)
 	same(answer(json({ reports = { report("a", "org-1") } })), "omp usage --json --no-extensions", "OMP's command")
 	same(times, 0, "waits for both")
-	same(answer(exit), "agy usage --json", "Antigravity's command")
+	same(answer(exit), "agy usage --json --log-file /dev/null", "Antigravity's command")
 	same(times, 1, "one reading for both")
 	same(got[1].provider, "anthropic", "OMP's accounts are there whatever Antigravity said")
 	local found = {}

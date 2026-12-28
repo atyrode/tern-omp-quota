@@ -113,15 +113,23 @@ end
 
 local REPORTED: { [string]: boolean } = { anthropic = true, ["openai-codex"] = true, ["google-ai-ultra"] = true }
 
--- The same day and time one calendar month earlier.
-local function monthBefore(ms: number): number
-	local date = os.date("!*t", ms // 1000)
-	if date.month == 1 then
-		date.year, date.month = date.year - 1, 12
-	else
-		date.month -= 1
+-- How long the calendar month that ends at `endsAt` is: from the same day of the
+-- month before, or that month's last day. Nil when it is no date.
+local function monthSpan(endsAt: number): number?
+	local date = os.date("!*t", endsAt // 1000)
+	if not date then
+		return nil
 	end
-	return os.time(date) * 1000
+	local first = os.time({ year = date.year, month = date.month, day = 1 })
+	local before = os.time({
+		year = if date.month == 1 then date.year - 1 else date.year,
+		month = if date.month == 1 then 12 else date.month - 1,
+		day = 1,
+	})
+	if not first or not before then
+		return nil
+	end
+	return math.max((first - before) * 1000, date.day * 86400000)
 end
 
 local function accountIdentity(report: any, status: string?): Account?
@@ -426,7 +434,7 @@ local function parseUsage(stdout: string): ({ Row }?, string?, { SignedOut }?)
 				local spanMs = if type(window) == "table" then finiteNumber(window.durationMs) else nil
 				local monthly = type(window) == "table" and window.id == "monthly"
 				if monthly and resetsAt and not spanMs then
-					spanMs = resetsAt - monthBefore(resetsAt)
+					spanMs = monthSpan(resetsAt)
 				end
 				local tier = if type(limit.scope) == "table" then limit.scope.tier else nil
 				local limitId = if type(limit.id) == "string" then limit.id else nil
@@ -594,7 +602,8 @@ local function parseAntigravity(stdout: string, now: number): { Row }?
 end
 
 local function readAntigravity(done: (rows: { Row }, signedOut: SignedOut?) -> ())
-	run("agy", { "usage", "--json" }, 20000, function(exit)
+	-- Each call would leave a log file of its own in agy's folder.
+	run("agy", { "usage", "--json", "--log-file", "/dev/null" }, 20000, function(exit)
 		if not exit then
 			done({}, nil)
 			return

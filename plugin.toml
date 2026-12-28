@@ -1,7 +1,7 @@
 schema = 1
 id = "omp-quota"
 name = "OMP Quota"
-version = "1.3.0"
+version = "1.3.1"
 description = "How much of each OMP account's quota is used, at a glance."
 host = "host.luau"
 styles = ["card.css"]

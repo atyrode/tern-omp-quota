@@ -318,12 +318,12 @@ local function detailEntries(account: Account, now: number): { Entry }
 	return entries
 end
 
--- The window whose time matters: the longest, or the short one when that is what
--- holds the account back.
+-- The window whose time matters: the longest, or the one that holds the account
+-- back when that is another.
 local function timedWindow(account: Account): Window?
-	local main, short = account.main, account.short
-	if main and short and account.binding == short and short.level ~= "ok" and short.level ~= main.level then
-		return short
+	local main, binding = account.main, account.binding
+	if main and binding and binding.level ~= "ok" and (binding.level == "error" or binding.level ~= main.level) then
+		return binding
 	end
 	return main
 end
@@ -338,7 +338,7 @@ local function accountBlock(account: Account, group: number, now: number): Block
 	local timed = timedWindow(account)
 	local text, tone = "no reading", "muted" :: string?
 	if account.state == "blocked" then
-		text = "refused by its organisation"
+		text = "refused"
 	elseif timed then
 		text, tone = timePhrase(timed, now), rowTone(timed)
 		if timed ~= main then
@@ -351,8 +351,8 @@ local function accountBlock(account: Account, group: number, now: number): Block
 	if short then
 		table.insert(parts, "five")
 	end
-	-- The stylesheet keeps the main limit's ink calm when the short one is why.
-	if timed ~= main and main and main.level == "ok" then
+	-- The stylesheet keeps the main limit's ink calm when another one is why.
+	if timed ~= main and main and main.level ~= "error" then
 		table.insert(parts, "short")
 	end
 	table.insert(parts, hashed(identity(account)))

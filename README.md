@@ -73,6 +73,10 @@ uses a reset by itself. When OMP cannot confirm what happened, the card says so
 and does not offer that reset again until a newer reading shows that nothing
 changed.
 
+OMP looks the account's resets up before it spends one, and Anthropic often turns
+that down. The card then says that the reset was not used, and you can try again
+after a minute. It never tries again by itself.
+
 ## Install
 
 You need `omp`, signed in, on the host running the Tern session daemon. Then:

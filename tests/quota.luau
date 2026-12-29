@@ -117,6 +117,15 @@ same(outcome, "refused", "refused")
 same(reason, "OMP refused it", "no account in the reason")
 same(reading(now, 0.8, 1).settling, false, "a refused reset is still there")
 same(spend({ status = 1, stderr = "nothing to reset" }), "refused", "nothing to reset")
+-- What OMP 19.8.15 says when a lookup fails, before the spend and within it, and
+-- when it turns a try away because of the last one.
+outcome, reason = spend({ status = 1, stderr = "one@example.com [Claude]: saved resets unavailable (Failed to load saved resets), so nothing was spent.\n" })
+same(outcome .. ": " .. reason, "refused: Anthropic check failed. Try again in a minute.", "the first lookup failed")
+outcome, reason = spend({ status = 1, stderr = "one@example.com (Claude): couldn't load this account's saved resets (network/auth) — nothing was spent, try again.\n" })
+same(outcome .. ": " .. reason, "refused: Anthropic check failed. Try again in a minute.", "the second lookup failed")
+same(reading(now, 0.8, 1).settling, false, "and it can be tried again at once")
+outcome, reason = spend({ status = 1, stderr = "one@example.com (Claude): another omp process started spending a saved reset on this account 12s ago, so nothing was spent. Try again in a minute.\n" })
+same(outcome .. ": " .. reason, "refused: OMP waits a minute between tries. Try again then.", "too soon after the last try")
 
 local UNKNOWN = { status = 1, stderr = "couldn't confirm whether the reset applied" }
 same(spend(UNKNOWN), "unknown", "unconfirmed")

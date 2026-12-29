@@ -10,6 +10,8 @@ trap 'rm -rf "$work"' EXIT
 cat > "$work/host" <<'TERN'
 local calls, payloads, store, handlers, broken, clock, offered = {}, {}, {}, {}, false, 0, nil
 local agyInstalled = false
+-- OMP's account rules; nil when it cannot tell them.
+local policies = {}
 local later = {}
 local tern = {
 	getenv = function() return nil end,
@@ -36,11 +38,23 @@ local tern = {
 			store[key] = value
 		end,
 	},
-	json = { decode = function(text)
-		return payloads[tonumber(string.match(text, "^payload (%d+)$")) or error("bad JSON")]
-	end },
+	json = {
+		decode = function(text)
+			return payloads[tonumber(string.match(text, "^payload (%d+)$")) or error("bad JSON")]
+		end,
+		encode = function(value)
+			table.insert(payloads, value)
+			return "payload " .. #payloads
+		end,
+		array = function(value) return value end,
+	},
 	process = { run = function(argv, _, done)
 		if argv[1] == "agy" and not agyInstalled then error("no such program") end
+		if argv[2] == "config" and argv[3] == "get" then
+			table.insert(payloads, { value = policies })
+			done({ status = 0, stdout = "payload " .. #payloads, stderr = "", timed_out = false })
+			return
+		end
 		table.insert(calls, { argv = argv, done = done })
 	end },
 }
@@ -49,7 +63,7 @@ local require = function(path) return modules[path] end
 TERN
 module() {
 	echo "modules['./$1'] = (function()"
-	sed 's/^export type/type/; s/\(quota\|model\)\.\(Outcome\|Account\|Window\|SavedReset\)/any/g; /^type [A-Za-z]* = any$/!b' "$root/$1.luau"
+	sed 's/^export type/type/; s/\(quota\|model\)\.\(Outcome\|Change\|Account\|Window\|SavedReset\)/any/g; /^type [A-Za-z]* = any$/!b' "$root/$1.luau"
 	echo "end)()"
 	echo "local $1 = modules['./$1']"
 }

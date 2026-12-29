@@ -1,4 +1,4 @@
-# 18 accounts and seven signed-out logins: the list, then one opened.
+# 18 accounts: the list, then one opened.
 # fixture: crowded18
 size 900 900
 ready
@@ -6,7 +6,7 @@ plugins load @PACKAGE@
 widgets set omp-quota/usage spacer clock
 wait 1500
 widgets card omp-quota/usage
-expect-node ".wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id='foot']"
+expect-node ".wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-']"
 wait 500
 shot now
 click .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'] > .wgc-plugin-act

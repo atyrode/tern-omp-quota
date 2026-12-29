@@ -42,26 +42,25 @@ local function report(name, org, extra)
 	return result
 end
 local function read(payload)
-	local rows, reason, signedOut
+	local rows, reason
 	local count = 0
 	quota.fetch(function(...)
 		count += 1
-		rows, reason, signedOut = ...
+		rows, reason = ...
 	end)
 	same(count, 0, "a reading never comes synchronously")
 	answer(json(payload))
 	same(count, 1, "one reading per call")
-	return rows, reason, signedOut
+	return rows, reason
 end
 
 -- What one account says.
-local rows, _, signedOut = read({ reports = { report("a", "org-1") }, disabledCredentials = { { provider = "anthropic", email = "two@example.com" } } })
+local rows = read({ reports = { report("a", "org-1") } })
 same(#rows, 2, "rows")
 same(rows[1].shared, true, "a shared limit")
 same(rows[2].shared, false, "extra usage is not shared")
 same(rows[1].resetTarget, "anthropic/7", "reset target")
 same(#rows[1].savedResets, 1, "only resets that are left, by a safe id")
-same(signedOut[1].email, "two@example.com", "signed-out login")
 same(read({ reports = { report("a", "org-1") }, orgPolicyRejectedAccounts = {
 	{ provider = "anthropic", accountId = "acct-a", email = "one@example.com", orgId = "org-1" } } })[1].blocked, true, "refused by policy")
 
@@ -186,9 +185,9 @@ same(allowance(-62135596800000).spanMs, nil, "no date at all")
 -- Antigravity: a second program beside OMP, which never holds OMP's reading back.
 agyInstalled = true
 local function beside(exit)
-	local got, out, times = nil, nil, 0
-	quota.fetch(function(all, _, signed)
-		got, out, times = all, signed, times + 1
+	local got, times = nil, 0
+	quota.fetch(function(all)
+		got, times = all, times + 1
 	end)
 	same(answer(json({ reports = { report("a", "org-1") } })), "omp usage --json --no-extensions", "OMP's command")
 	same(times, 0, "waits for both")
@@ -201,7 +200,7 @@ local function beside(exit)
 			table.insert(found, line)
 		end
 	end
-	return found, out
+	return found
 end
 local function bucket(id, window, left, reset)
 	return { id = id, window = window, remaining_fraction = left, reset_time = reset }
@@ -212,12 +211,11 @@ local function usage(...)
 		{ name = "Claude and GPT models", buckets = { bucket("3p-weekly", "weekly", 0.06, "2027-01-04T03:42:33Z") } },
 	} } } })
 end
-local found, out = beside({ status = 1, stderr = "network is unreachable" })
+local found = beside({ status = 1, stderr = "network is unreachable" })
 same(#found .. " " .. found[1].status .. found[1].label, "1 unknown", "never read: says that there is no reading")
 same(found[1].detail, "Gemini models · agy failed (exit 1)", "and why")
 same(beside({ stdout = "not json" })[1].detail, "Gemini models · agy gave no quota", "an answer without the quota")
-found, out = beside({ status = 1, stderr = "Error: Please sign in to view account usage." })
-same(#found .. " " .. out[1].name, "0 Antigravity", "signed out")
+same(#beside({ status = 1, stderr = "Error: Please sign in to view account usage." }), 0, "signed out: no line")
 found = beside(usage(bucket("gemini-weekly", "weekly", 0.85, "2027-01-02T21:51:20Z"), bucket("gemini-5h", "5h", 0.39, "2026-12-29T02:57:25Z")))
 same(#found, 2, "only the Gemini limits")
 same(math.round(found[1].used * 100) .. " " .. math.round(found[2].used * 100), "15 61", "what is left, turned into what is used")
@@ -231,4 +229,83 @@ quota.fetch(function(all, why) lost = tostring(all) .. " " .. why end)
 answer({ status = 1 })
 answer(usage(bucket("gemini-weekly", "weekly", 0.85, nil)))
 same(lost, "nil omp failed (exit 1)", "OMP's failure still counts")
+
+-- Pausing accounts. OMP refuses two rules for one account, so what is written
+-- matters as much as that it is.
+agyInstalled = false
+local ONE = { email = "One@example.com", orgId = "org-1", accountId = "acct-a" }
+local function switch(changes, exit)
+	local ended, why = false, nil
+	quota.setPaused(changes, function(reason) ended, why = true, reason end)
+	local call = calls[1]
+	if call then
+		same(table.concat(call.argv, " ", 1, 4), "omp config set auth.accountPolicies", "command")
+		answer(exit or {})
+	end
+	assert(ended, "always answers")
+	return call and payloads[tonumber(string.match(call.argv[5], "%d+"))], why
+end
+local function pause(paused)
+	return { { provider = "anthropic", identity = ONE, paused = paused } }
+end
+local written = switch(pause(true))
+same(#written, 1, "one rule")
+same(written[1].account.email .. " " .. written[1].account.orgId, "One@example.com org-1", "for that account")
+same(written[1].reservePct .. " " .. written[1].priority, "100 -1000", "all held back, and last in line")
+policies = written
+same(#switch(pause(true)), 1, "paused twice is one rule")
+same(#switch(pause(false)), 0, "resumed: no rule left")
+
+-- A rule of his own is changed in its place and put back as it was.
+local own = { provider = "anthropic", account = { email = "One@example.com" }, reservePct = 20, reclaimAbovePct = 40 }
+local other = { provider = "anthropic", account = { email = "two@example.com" }, priority = 5 }
+policies = { own, other }
+written = switch(pause(true))
+same(#written, 2, "never a second rule for an account")
+same(written[1].account, own.account, "named as he named it")
+same(written[1].reservePct .. " " .. tostring(written[1].reclaimAbovePct), "100 nil", "paused")
+same(written[2], other, "the others stay")
+policies = written
+same(switch(pause(false))[1], own, "put back")
+policies = { { provider = "anthropic", account = { email = "One@example.com", orgId = "org-2" }, priority = 1 } }
+same(#switch(pause(true)), 2, "another organisation is another account")
+policies = { { provider = "openai-codex", account = { email = "One@example.com" }, priority = 1 } }
+same(#switch(pause(true)), 2, "so is another provider")
+-- OMP compares to the letter: this rule is about nobody, and stays as it is.
+local stray = { provider = "anthropic", account = { email = "one@example.com", orgId = "org-1" }, reservePct = 100, priority = -1000 }
+policies = { stray }
+policies = switch(pause(true))
+same(#policies .. " " .. tostring(policies[1] == stray), "2 true", "an address in other letters")
+written = switch(pause(false))
+same(#written .. " " .. tostring(written[1] == stray), "1 true", "and never written twice")
+
+-- Nothing is written when the rules cannot be read or the old one not kept.
+policies = nil
+local wrote, why = switch(pause(true))
+same(tostring(wrote) .. ", " .. why, "nil, OMP gave no account rules", "unreadable rules")
+policies, broken = { own }, true
+wrote, why = switch(pause(true))
+same(tostring(wrote) .. ", " .. why, "nil, could not write to disk", "the old rule could not be kept")
+broken = false
+same(select(2, switch(pause(true), { status = 1 })), "omp failed (exit 1)", "OMP refused")
+
+-- A reading tells which are paused, where there is another account to take.
+local function marked(...)
+	local list = {}
+	for _, line in read({ reports = { ... } }) do
+		if line.label == "Claude 7 Day" then
+			table.insert(list, tostring(line.paused))
+		end
+	end
+	return table.concat(list, " ")
+end
+policies = {}
+policies = switch(pause(true))
+same(marked(report("a", "org-1"), report("b", "org-2")), "true false", "which one is paused")
+same(marked(report("a", "org-1")), "nil", "the only account cannot be")
+same(marked(report("a", nil), report("b", "org-2")), "nil false", "a rule by address alone would fit both")
+policies = { { provider = "anthropic", account = { email = "One@example.com", orgId = "org-1" }, reservePct = 100 } }
+same(marked(report("a", "org-1"), report("b", "org-2")), "false false", "a reserve of his own is no pause")
+policies = nil
+same(marked(report("a", "org-1"), report("b", "org-2")), "nil nil", "no switch without OMP's rules")
 print("quota: ok")

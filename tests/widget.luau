@@ -193,13 +193,70 @@ local function google(provider, extra)
 end
 local antigravity = google("antigravity", { accountName = "Antigravity", detail = "Gemini models", accountKey = "agy" })
 antigravity.accountEmail = nil
-widget.update({ antigravity, google("google-ai-ultra", { monthly = true, spanMs = 744 * HOUR, used = 0.4, resetsAt = now + 48 * HOUR + 30000 }) },
-	nil, { { provider = "antigravity", name = "Antigravity" } })
+widget.update({ antigravity, google("google-ai-ultra", { monthly = true, spanMs = 744 * HOUR, used = 0.4, resetsAt = now + 48 * HOUR + 30000 }) }, nil)
 line = find("^a%-antigravity%-w7d%-")
 same(line.actions[1].label .. " " .. line.label, "Antigravity 10%", "Antigravity's line")
 same(find("^a%-google%-ai%-ultra%-w1mo%-").chart.marks[2].title, "60% of this month's quota is unused and is lost in 2d", "the month's sign")
-same(find("^foot").text, "Antigravity is signed out", "a login without an address")
 click(line, "open")
 same(find("^d%-top").text, "Antigravity · Gemini models", "what the line is of")
 same(find("^d%-none"), nil, "it has no saved resets to speak of")
+
+-- The switch: moves the account at once, tells OMP, and says when that failed.
+table.clear(calls)
+policies = {}
+local function pooled(account, paused, extra)
+	extra = extra or {}
+	extra.paused, extra.identity = paused, { email = `user{account}@example.com`, orgId = "org" }
+	return row(account, "available", extra)
+end
+local function named(name)
+	for _, item in view().card do
+		if item.actions and item.actions[1].label == name then
+			return item
+		end
+	end
+	return nil
+end
+local function written()
+	return payloads[tonumber(string.match(calls[1].argv[5], "%d+"))]
+end
+local OK = { status = 0, stdout = "", stderr = "", timed_out = false }
+widget.update({ pooled(1, false), pooled(2, false, { resetsAt = now + 8 * HOUR }) }, nil)
+same(named("user1").actions[2].id .. " " .. tostring(named("user1").actions[2].selected), "pool true", "on")
+same(named("user1").actions[3].id, "saved", "beside the saved reset's mark")
+local before = refreshes
+click(named("user2"), "pool")
+same(view().text, "1 available", "a paused account is not counted")
+same(find("^g%-paused").label, "used last", "says what a pause is")
+same(named("user2").tone, "muted", "steps back")
+same(#named("user2").chart.marks, 1, "without the sign of unused quota")
+same(#calls, 1, "tells OMP once")
+-- Clicks while OMP is being told go together in the next call.
+click(named("user1"), "pool")
+click(named("user2"), "pool")
+same(#calls, 1, "one call at a time")
+policies = written()
+table.remove(calls, 1).done(OK)
+same(#calls .. " " .. #written() .. " " .. written()[1].account.email, "1 1 user1@example.com", "the last word on each")
+same(refreshes, before, "not read again before the last call")
+policies = written()
+table.remove(calls, 1).done(OK)
+same(refreshes, before + 1, "then read again")
+same(tostring(named("user1").actions[2].selected) .. " " .. tostring(named("user2").actions[2].selected), "false true", "as switched")
+click(named("user1"), "pool")
+table.remove(calls, 1).done({ status = 1, stdout = "", stderr = "user1@example.com", timed_out = false })
+same(find("^notice").text, "Account not switched: omp failed (exit 1)", "says so")
+same(named("user1").actions[2].selected, false, "and stays as it was")
+scan(view())
+widget.update({ pooled(1, nil) }, nil)
+same(named("user1").actions[2].id, "saved", "no switch for an only account")
+
+-- However many accounts there are, a paused one can be resumed.
+local many = {}
+for account = 1, 25 do
+	table.insert(many, pooled(account, account == 7))
+end
+widget.update(many, nil)
+same(named("user7").actions[2].selected, false, "a paused account among many")
+assert(#view().card <= 32, "at most 32 rows")
 print("widget: ok")

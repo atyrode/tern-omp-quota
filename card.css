@@ -14,12 +14,13 @@
 
 /* The card. */
 .wgc[data-widget='omp-quota/usage'] {
-	width: 482px;
+	width: 512px;
 	font-variant-numeric: tabular-nums;
 }
 
-/* What the card says when it has no accounts to list, or an old reading. */
-.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id='head'], [data-id='sub'], [data-id='stale']) {
+/* What the card says when it has no accounts to list, an old reading, or a switch
+   that did not work. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id='head'], [data-id='sub'], [data-id='stale'], [data-id='notice']) {
 	min-height: 18px;
 	line-height: 18px;
 }
@@ -47,11 +48,12 @@
 	margin-bottom: 2px;
 }
 
-/* One account, one line: mark, name, window, meter, used, time, disclosure. */
+/* One account, one line: mark, name, window, meter, used, time, pie, disclosure,
+   switch. */
 .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row:is([data-id^='a-'], [data-id^='d-'], [data-id^='t-']) {
 	position: relative;
 	display: grid;
-	grid-template-columns: 12px 130px 22px 1fr 32px 112px 10px 10px;
+	grid-template-columns: 12px 130px 22px 1fr 32px 112px 10px 10px 22px;
 	grid-template-rows: 26px;
 	column-gap: 8px;
 	row-gap: 0;
@@ -101,7 +103,7 @@
 	width: 100%;
 	height: 26px;
 	overflow: hidden;
-	padding: 0 330px 0 26px;
+	padding: 0 360px 0 26px;
 	border-radius: 7px;
 	font-size: 12.5px;
 	font-weight: 500;
@@ -119,7 +121,7 @@
 .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'] > .wgc-plugin-act::after {
 	content: '';
 	position: absolute;
-	right: 6px;
+	right: 36px;
 	top: 8px;
 	width: 10px;
 	height: 10px;
@@ -130,7 +132,7 @@
 
 /* A saved reset that can be used now: a quiet mark after the name, which opens
    the account too. */
-.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'] > .wgc-plugin-act:nth-of-type(2) {
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'][data-id*='-saved-'] > .wgc-plugin-act:last-of-type {
 	inset: auto;
 	left: 141px;
 	top: 5px;
@@ -141,7 +143,7 @@
 	font-size: 0;
 }
 
-.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'] > .wgc-plugin-act:nth-of-type(2)::after {
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'][data-id*='-saved-'] > .wgc-plugin-act:last-of-type::after {
 	right: 2px;
 	top: 2px;
 	width: 12px;
@@ -151,8 +153,49 @@
 	mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M3.2 5.2A5.6 5.6 0 1 1 2.4 8.6'/><path d='M2.6 2.2v3.2h3.2'/></svg>");
 }
 
-.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'] > .wgc-plugin-act:nth-of-type(2):hover::after {
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'][data-id*='-saved-'] > .wgc-plugin-act:last-of-type:hover::after {
 	background: var(--t1);
+}
+
+/* The switch that lets OMP use the account, or keeps it for last. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'][data-id*='-pool-'] > .wgc-plugin-act:nth-of-type(2) {
+	inset: auto;
+	right: 6px;
+	top: 7px;
+	width: 22px;
+	height: 12px;
+	padding: 0;
+	border-radius: 999px;
+	font-size: 0;
+	background: var(--t3);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'][data-id*='-pool-'] > .wgc-plugin-act:nth-of-type(2)::after {
+	right: 2px;
+	top: 2px;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	transform: none;
+	background: var(--bg, #fff);
+	mask-image: none;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'][data-id*='-pool-'] > .wgc-plugin-act:nth-of-type(2):hover {
+	background: var(--t2);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'][data-id*='-off-'] > .wgc-plugin-act:nth-of-type(2) {
+	background: var(--fill-3);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'][data-id*='-off-'] > .wgc-plugin-act:nth-of-type(2)::after {
+	right: 12px;
+	background: var(--t3);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'][data-id*='-off-'] > .wgc-plugin-act:nth-of-type(2):hover {
+	background: var(--fill-4, var(--fill-3));
 }
 
 /* Provider: its mark, in the brand colors of Tern's own provider icons. */
@@ -172,6 +215,19 @@
 .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-anthropic']::before {
 	background: #d97757;
 	mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z'/></svg>");
+}
+
+/* A paused account steps back: its amounts stay readable, nothing calls out. */
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'][data-id*='-off-'] > .wgc-plugin-act:first-of-type {
+	color: var(--t3);
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'][data-id*='-off-']::before {
+	opacity: 0.5;
+}
+
+.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'][data-id*='-off-'] > :is(.wgc-plugin-meter, .wgc-plugin-chart) {
+	opacity: 0.45;
 }
 
 /* Google's letter keeps its four colors, so it is a picture, not a mask. */
@@ -467,12 +523,6 @@
 
 .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='fold-'] {
 	padding-left: 20px;
-}
-
-/* Signed-out logins and the reading's age, last and quiet. */
-.wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id='foot'] {
-	margin-bottom: 0;
-	font-weight: 400;
 }
 
 .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='d-unused'] > .wgc-plugin-v {

@@ -619,9 +619,9 @@ end
 ---- pausing accounts ---------------------------------------------------------
 
 -- OMP has no switch for an account. A rule that holds back all of its quota, at
--- the lowest priority, makes OMP take every other usable account first, also in
--- sessions already open. The reserve alone would not do: accounts nearly used up
--- are in theirs too, and a paused one could win.
+-- the lowest priority, makes OMP take the others first, also in sessions already
+-- open. The reserve alone would not do: accounts nearly used up are in theirs
+-- too, and a paused one could win.
 local POLICIES = "auth.accountPolicies"
 local PAUSED_RESERVE, PAUSED_PRIORITY = 100, -1000
 -- The rules that pausing replaced, to put back.
@@ -631,17 +631,26 @@ local function pauses(policy: any): boolean
 	return policy.reservePct == PAUSED_RESERVE and policy.priority == PAUSED_PRIORITY
 end
 
--- Whether a rule is about this account: each field it gives is the account's.
+-- Whether a rule is about this account: each field it gives is the account's, to
+-- the letter, as OMP compares them.
 local function concerns(policy: any, provider: string, identity: any): boolean
 	if type(policy) ~= "table" or policy.provider ~= provider or type(policy.account) ~= "table" then
 		return false
 	end
 	for field, value in policy.account do
-		if string.lower(tostring(value)) ~= string.lower(tostring(identity[field])) then
+		if value ~= identity[field] then
 			return false
 		end
 	end
 	return next(policy.account) ~= nil
+end
+
+local function ruleKey(provider: string, account: any): string
+	local parts = { provider }
+	for _, field in { "email", "accountId", "projectId", "orgId" } do
+		table.insert(parts, tostring(account[field]))
+	end
+	return tern.sha256(table.concat(parts, "\0"))
 end
 
 local function readPolicies(done: (policies: { any }?, reason: string?) -> ())
@@ -681,7 +690,7 @@ function quota.setPaused(changes: { Change }, callback: (reason: string?) -> ())
 			for _, change in changes do
 				if concerns(policy, change.provider, change.identity) then
 					found[change] = true
-					local key = tern.sha256(policyKey(policy.provider, policy.account))
+					local key = ruleKey(policy.provider, policy.account)
 					if change.paused and not pauses(policy) then
 						replaced[key] = policy
 						rule = {
@@ -702,7 +711,7 @@ function quota.setPaused(changes: { Change }, callback: (reason: string?) -> ())
 		for _, change in changes do
 			if change.paused and not found[change] then
 				local account = { email = change.identity.email, orgId = change.identity.orgId }
-				replaced[tern.sha256(policyKey(change.provider, account))] = nil
+				replaced[ruleKey(change.provider, account)] = nil
 				table.insert(rules, {
 					provider = change.provider,
 					account = account,
@@ -722,15 +731,26 @@ function quota.setPaused(changes: { Change }, callback: (reason: string?) -> ())
 end
 
 -- Tells which accounts are paused. An account can be switched when OMP has
--- another one of its provider to take instead.
+-- another one of its provider to take instead, and a rule can name it alone: OMP
+-- refuses one that fits two logins, as an address without its organisation can.
 local function markPaused(rows: { Row }, policies: { any })
 	local accounts: { [string]: number } = {}
+	local logins: { [string]: { [number]: boolean } } = {}
 	for _, row in rows do
 		accounts[row.provider] = math.max(accounts[row.provider] or 0, row.account)
+		if row.identity then
+			local address = row.provider .. "\0" .. tostring(row.identity.email)
+			logins[address] = logins[address] or {}
+			logins[address][row.account] = true
+		end
 	end
 	for _, row in rows do
 		local identity = row.identity
 		if accounts[row.provider] > 1 and row.accountKey and identity and emailIdentity(identity.email) then
+			local sharing = logins[row.provider .. "\0" .. identity.email]
+			if not identity.orgId and next(sharing, next(sharing)) ~= nil then
+				continue
+			end
 			row.paused = false
 			for _, policy in ipairs(policies) do
 				if concerns(policy, row.provider, identity) and pauses(policy) then

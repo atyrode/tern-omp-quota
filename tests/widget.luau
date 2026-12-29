@@ -227,7 +227,7 @@ same(named("user1").actions[3].id, "saved", "beside the saved reset's mark")
 local before = refreshes
 click(named("user2"), "pool")
 same(view().text, "1 available", "a paused account is not counted")
-same(find("^g%-paused").label, "used only when nothing else is left", "says what a pause is")
+same(find("^g%-paused").label, "used last", "says what a pause is")
 same(named("user2").tone, "muted", "steps back")
 same(#named("user2").chart.marks, 1, "without the sign of unused quota")
 same(#calls, 1, "tells OMP once")
@@ -250,4 +250,13 @@ same(named("user1").actions[2].selected, false, "and stays as it was")
 scan(view())
 widget.update({ pooled(1, nil) }, nil)
 same(named("user1").actions[2].id, "saved", "no switch for an only account")
+
+-- However many accounts there are, a paused one can be resumed.
+local many = {}
+for account = 1, 25 do
+	table.insert(many, pooled(account, account == 7))
+end
+widget.update(many, nil)
+same(named("user7").actions[2].selected, false, "a paused account among many")
+assert(#view().card <= 32, "at most 32 rows")
 print("widget: ok")

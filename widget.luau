@@ -480,7 +480,7 @@ local GROUPS = {
 	{ id = "g-spent", title = "Used up", state = "spent", short = "used up" },
 	{ id = "g-blocked", title = "Not allowed", state = "blocked", short = "not allowed" },
 	{ id = "g-unknown", title = "No reading", state = "unknown", short = "without a reading" },
-	{ id = "g-paused", title = "Paused", state = "paused", short = "paused", label = "used only when nothing else is left" },
+	{ id = "g-paused", title = "Paused", state = "paused", short = "paused", label = "used last" },
 }
 
 local function groupOf(account: Account): string
@@ -571,15 +571,21 @@ local function measure(blocks: { Block }): (number, number)
 	return count + (if unlisted then 1 else 0), height + (if unlisted then 22 else 0)
 end
 
--- Too many accounts fold into counted lines, from the end of the list. The
--- opened one never does.
+-- Too many accounts fold into counted lines, from the end of the list; paused
+-- ones last, as only their line can resume them. The opened one never does.
 local function fold(blocks: { Block }, rowRoom: number, heightRoom: number)
-	for index = #blocks, 1, -1 do
-		local lines, height = measure(blocks)
-		if lines <= rowRoom and height <= heightRoom then
-			return
+	for _, paused in { false, true } do
+		for index = #blocks, 1, -1 do
+			local block = blocks[index]
+			if (block.account.paused == true) ~= paused then
+				continue
+			end
+			local lines, height = measure(blocks)
+			if lines <= rowRoom and height <= heightRoom then
+				return
+			end
+			block.hidden = openId ~= identity(block.account)
 		end
-		blocks[index].hidden = openId ~= identity(blocks[index].account)
 	end
 end
 

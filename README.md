@@ -28,8 +28,7 @@ account, from the emptiest to the fullest.
   open the account, to read how much and when.
 - A small arrow after the name means that a saved reset can be used now.
 - Click an account to see its other limits and its saved resets.
-- The switch at the end of a line pauses the account: OMP then uses it only when
-  nothing else is left.
+- The switch at the end of a line pauses the account: OMP then uses it last.
 
 With more accounts than fit, the last ones are counted instead of listed. If a
 reading fails, the card keeps the last good one and says how old it is and why.
@@ -39,15 +38,19 @@ then says that there is no reading; open it to read why.
 ## Pausing an account
 
 OMP has no on and off for an account, so a pause is one of its account rules: all
-of the quota held in reserve, at the lowest priority. OMP then takes every other
-usable account first. New sessions follow at once; open ones follow on their next
-request, unless only nearly used up accounts are left or the account was chosen
-by hand for that session. When every other account is used up, OMP still takes
-a paused one.
+of the quota held in reserve, at the lowest priority. OMP then takes every account
+with quota to spare first. Once only accounts over 90% used are left, a paused one
+can still be taken before one whose 5h limit is nearly full, and it is used when
+all others are used up.
+
+New sessions follow at once. Open ones follow on their next request, unless only
+nearly used up accounts are left or the account was chosen by hand for that
+session.
 
 The rule is written to `auth.accountPolicies` in OMP's settings on the host, and
 counts for the sessions that run there. Resuming removes it, or puts back the rule
-of your own that it replaced. A provider with a single account has no switch.
+of your own that it replaced. There is no switch for a provider with a single
+account, nor for a login without an organisation whose address has another login.
 
 ## Saved resets
 

@@ -257,7 +257,7 @@ same(#switch(pause(true)), 1, "paused twice is one rule")
 same(#switch(pause(false)), 0, "resumed: no rule left")
 
 -- A rule of his own is changed in its place and put back as it was.
-local own = { provider = "anthropic", account = { email = "one@EXAMPLE.com" }, reservePct = 20, reclaimAbovePct = 40 }
+local own = { provider = "anthropic", account = { email = "One@example.com" }, reservePct = 20, reclaimAbovePct = 40 }
 local other = { provider = "anthropic", account = { email = "two@example.com" }, priority = 5 }
 policies = { own, other }
 written = switch(pause(true))
@@ -267,10 +267,17 @@ same(written[1].reservePct .. " " .. tostring(written[1].reclaimAbovePct), "100 
 same(written[2], other, "the others stay")
 policies = written
 same(switch(pause(false))[1], own, "put back")
-policies = { { provider = "anthropic", account = { email = "one@example.com", orgId = "org-2" }, priority = 1 } }
+policies = { { provider = "anthropic", account = { email = "One@example.com", orgId = "org-2" }, priority = 1 } }
 same(#switch(pause(true)), 2, "another organisation is another account")
-policies = { { provider = "openai-codex", account = { email = "one@example.com" }, priority = 1 } }
+policies = { { provider = "openai-codex", account = { email = "One@example.com" }, priority = 1 } }
 same(#switch(pause(true)), 2, "so is another provider")
+-- OMP compares to the letter: this rule is about nobody, and stays as it is.
+local stray = { provider = "anthropic", account = { email = "one@example.com", orgId = "org-1" }, reservePct = 100, priority = -1000 }
+policies = { stray }
+policies = switch(pause(true))
+same(#policies .. " " .. tostring(policies[1] == stray), "2 true", "an address in other letters")
+written = switch(pause(false))
+same(#written .. " " .. tostring(written[1] == stray), "1 true", "and never written twice")
 
 -- Nothing is written when the rules cannot be read or the old one not kept.
 policies = nil
@@ -296,7 +303,8 @@ policies = {}
 policies = switch(pause(true))
 same(marked(report("a", "org-1"), report("b", "org-2")), "true false", "which one is paused")
 same(marked(report("a", "org-1")), "nil", "the only account cannot be")
-policies = { { provider = "anthropic", account = { email = "one@example.com", orgId = "org-1" }, reservePct = 100 } }
+same(marked(report("a", nil), report("b", "org-2")), "nil false", "a rule by address alone would fit both")
+policies = { { provider = "anthropic", account = { email = "One@example.com", orgId = "org-1" }, reservePct = 100 } }
 same(marked(report("a", "org-1"), report("b", "org-2")), "false false", "a reserve of his own is no pause")
 policies = nil
 same(marked(report("a", "org-1"), report("b", "org-2")), "nil nil", "no switch without OMP's rules")

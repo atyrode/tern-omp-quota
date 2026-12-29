@@ -670,12 +670,13 @@ local function chatView(account: Account, now: number, card: { WidgetCardRow }):
 end
 
 -- Without a chat on screen, only the icon, which takes a color when no account
--- has quota to spare.
+-- has quota to spare. It is named here too: a window that still runs an older
+-- version of this plugin offers none.
 local function barView(accounts: { Account }, now: number, card: { WidgetCardRow }): WidgetView
 	if not rows then
-		return { text = if failure then "No quota reading" else "", tone = "idle", card = card }
+		return { text = if failure then "No quota reading" else "", icon = "gauge", tone = "idle", card = card }
 	elseif #accounts == 0 then
-		return { text = "No account signed in", tone = "idle", card = card }
+		return { text = "No account signed in", icon = "gauge", tone = "idle", card = card }
 	end
 	for _, account in accounts do
 		if followed and account.provider == followed.provider and table.find(account.logins, followed.credentialId) then
@@ -684,6 +685,7 @@ local function barView(accounts: { Account }, now: number, card: { WidgetCardRow
 	end
 	return {
 		text = "",
+		icon = "gauge",
 		tone = if count(accounts, "available") > 0 then "idle" elseif count(accounts, "low") > 0 then "idle-low" else "idle-empty",
 		card = card,
 	}

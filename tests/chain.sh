@@ -69,8 +69,8 @@ expect() {
 }
 expect claude provider-anthropic "Claude chat"
 expect gpt provider-openai "OpenAI chat"
-expect plain "" "no chat"
+expect plain gauge "no chat"
 expect claude provider-anthropic "back to the Claude chat"
 kill -9 "$(cat "$notes"/*.json | jq -r 'select(.provider == "anthropic") | .pid')"
-expect claude "" "after that chat was killed"
+expect claude gauge "after that chat was killed"
 echo "chain: ok"

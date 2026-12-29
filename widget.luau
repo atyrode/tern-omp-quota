@@ -16,9 +16,9 @@ local CONFIRM_MS = 15000
 -- "Use it" can land where "Use reset" was: a double click must not reach it.
 local SETTLE_MS = 700
 local MAX_RESET_ROWS = 4
--- Characters that fit the foot's signed-out line beside the reading's age.
-local FOOT_ROOM = 44
 local MAX_TEXT = 200
+-- How long the card says why a switch did not work.
+local NOTICE_MS = 30000
 
 local PROVIDERS: { [string]: string } = {
 	anthropic = "Anthropic",
@@ -34,10 +34,9 @@ local STYLED_WINDOWS: { [string]: boolean } = { ["5h"] = true, ["7d"] = true, ["
 type Account = model.Account
 type Window = model.Window
 type SavedReset = model.SavedReset
-type SignedOut = { provider: string, email: string?, name: string? }
 type Button = { id: string, label: string, selected: boolean? }
 -- What a row's button does, kept here so no durable id reaches the card.
-type Action = { account: string, target: string?, credit: string? }
+type Action = { account: string, target: string?, credit: string?, pause: boolean? }
 type Spend = { target: string, credit: string }
 type Ask = { target: string, credit: string, row: string, at: number, shownAt: number }
 type Result = { outcome: quota.Outcome, reason: string?, account: string, clears: string, target: string, credit: string }
@@ -45,7 +44,6 @@ type Result = { outcome: quota.Outcome, reason: string?, account: string, clears
 type Block = { account: Account, rows: { WidgetCardRow }, height: number, hidden: boolean, group: number }
 
 local rows: { any }? = nil
-local signedOut: { SignedOut } = {}
 -- Why the latest reading failed, while the last good one stays up.
 local failure: string? = nil
 local readAt: number? = nil
@@ -57,6 +55,11 @@ local busy: Spend? = nil
 local results: { [string]: Result } = {}
 -- Resets tried since the last good reading, which may still offer them.
 local unread: { [string]: boolean } = {}
+-- Accounts just switched, by identity, until OMP has been told.
+local switching: { [string]: boolean } = {}
+local telling = false
+-- Why a switch did not work, for a moment.
+local notice: { text: string, at: number }? = nil
 local refreshNow: () -> () = function() end
 
 local view: WidgetView = { text = "Reading quota…", tone = "muted" }
@@ -368,6 +371,9 @@ local function accountBlock(account: Account, group: number, now: number): Block
 			tone = "accent"
 		end
 	end
+	if account.paused then
+		tone = "muted"
+	end
 	local parts = { "a", account.provider, "w" .. slug }
 	if short then
 		table.insert(parts, "five")
@@ -376,6 +382,16 @@ local function accountBlock(account: Account, group: number, now: number): Block
 	if timed ~= main and main and main.level ~= "error" then
 		table.insert(parts, "short")
 	end
+	local usable = if account.state == "blocked" then 0 else usableResets(account, now)
+	if account.paused ~= nil then
+		table.insert(parts, "pool")
+	end
+	if account.paused then
+		table.insert(parts, "off")
+	end
+	if usable > 0 then
+		table.insert(parts, "saved")
+	end
 	table.insert(parts, hashed(identity(account)))
 	if open then
 		table.insert(parts, "expanded")
@@ -383,8 +399,16 @@ local function accountBlock(account: Account, group: number, now: number): Block
 	local id = table.concat(parts, "-")
 	targets[id] = { open = { account = identity(account) } }
 	local actions: { Button } = { { id = "open", label = clip(account.name), selected = open } }
-	local usable = usableResets(account, now)
-	if usable > 0 and account.state ~= "blocked" then
+	if account.paused ~= nil then
+		-- Drawn as a switch at the end of the line.
+		table.insert(actions, {
+			id = "pool",
+			label = if account.paused then "Paused: OMP takes it last" else "In use: click to pause",
+			selected = not account.paused,
+		})
+		targets[id].pool = { account = identity(account), pause = not account.paused }
+	end
+	if usable > 0 then
 		-- Drawn as a small mark, so that a saved reset is not forgotten.
 		table.insert(actions, { id = "saved", label = plural(usable, "saved reset", "saved resets") })
 		targets[id].saved = targets[id].open
@@ -400,7 +424,9 @@ local function accountBlock(account: Account, group: number, now: number): Block
 			text = text,
 			tone = tone,
 			meter = if main then main.used else nil,
-			chart = if account.state == "blocked" then nil else marks(short, timed, now, unusedWords(account, now)),
+			chart = if account.state == "blocked"
+				then nil
+				else marks(short, timed, now, if account.paused then nil else unusedWords(account, now)),
 			actions = actions,
 		} },
 	}
@@ -454,7 +480,12 @@ local GROUPS = {
 	{ id = "g-spent", title = "Used up", state = "spent", short = "used up" },
 	{ id = "g-blocked", title = "Not allowed", state = "blocked", short = "not allowed" },
 	{ id = "g-unknown", title = "No reading", state = "unknown", short = "without a reading" },
+	{ id = "g-paused", title = "Paused", state = "paused", short = "paused", label = "used only when nothing else is left" },
 }
+
+local function groupOf(account: Account): string
+	return if account.paused then "paused" else account.state
+end
 
 -- Within a group, the emptiest first; used up, the first back.
 local function before(a: Account, b: Account): boolean
@@ -471,7 +502,7 @@ end
 local function count(accounts: { Account }, state: string): number
 	local found = 0
 	for _, account in accounts do
-		found += if account.state == state then 1 else 0
+		found += if groupOf(account) == state then 1 else 0
 	end
 	return found
 end
@@ -557,7 +588,7 @@ local function listRows(card: { WidgetCardRow }, accounts: { Account }, headHeig
 	for index, group in GROUPS do
 		local members: { Account } = {}
 		for _, account in accounts do
-			if account.state == group.state then
+			if groupOf(account) == group.state then
 				table.insert(members, account)
 			end
 		end
@@ -566,8 +597,7 @@ local function listRows(card: { WidgetCardRow }, accounts: { Account }, headHeig
 			table.insert(blocks, accountBlock(account, index, now))
 		end
 	end
-	-- One row and its height stay free for the foot.
-	fold(blocks, MAX_CARD_ROWS - #card - 1, MAX_CARD_HEIGHT - headHeight - 33)
+	fold(blocks, MAX_CARD_ROWS - #card, MAX_CARD_HEIGHT - headHeight)
 
 	local unlisted: { string } = {}
 	for index, group in GROUPS do
@@ -581,7 +611,7 @@ local function listRows(card: { WidgetCardRow }, accounts: { Account }, headHeig
 				continue
 			end
 			if visible == 0 then
-				table.insert(card, { id = group.id, heading = true, text = group.title })
+				table.insert(card, { id = group.id, heading = true, text = group.title, label = group.label })
 			end
 			visible += 1
 			table.move(block.rows, 1, #block.rows, #card + 1, card)
@@ -599,38 +629,7 @@ local function listRows(card: { WidgetCardRow }, accounts: { Account }, headHeig
 	end
 end
 
----- foot and bar -----------------------------------------------------------
-
-local function signedOutLine(): string?
-	local count = #signedOut
-	if count == 0 then
-		return nil
-	end
-	local names: { string } = {}
-	for _, login in signedOut do
-		local name = login.name or (login.email and string.match(login.email, "^[^@]+"))
-		if name and not table.find(names, name) then
-			table.insert(names, name)
-		end
-	end
-	if #names == count then
-		local text = `{list(names)} {if count > 1 then "are" else "is"} signed out`
-		if (utf8.len(text) or #text) <= FOOT_ROOM then
-			return text
-		end
-	end
-	return plural(count, "login is", "logins are") .. " signed out"
-end
-
-local function footRow(accounts: { Account }, now: number): WidgetCardRow
-	local old = age(now, accounts)
-	local read = if not old then "Not read yet"
-		elseif failure then `Read {old} ago`
-		elseif old == "under a minute" then "Updated just now"
-		else `Updated {old} ago`
-	local out = signedOutLine()
-	return { id = "foot", heading = true, text = out or read, label = if out then read else nil }
-end
+---- bar --------------------------------------------------------------------
 
 local function barView(accounts: { Account }, now: number, card: { WidgetCardRow }): WidgetView
 	if not rows then
@@ -675,17 +674,21 @@ function widget.rebuild()
 	targets = {}
 	local now = os.time() * 1000
 	local accounts = model.accounts(rows or {}, now)
+	for _, account in accounts do
+		if account.key and account.paused ~= nil and switching[account.key] ~= nil then
+			account.paused = switching[account.key]
+		end
+	end
 	-- A confirmation lapses with time or once its reset is no longer on offer.
 	if asking and (now - asking.at >= CONFIRM_MS or not offered(accounts, asking.target, asking.credit, now)) then
 		asking = nil
 	end
 	local card = headRows(accounts, now)
+	if notice and now - notice.at < NOTICE_MS then
+		table.insert(card, { id = "notice", text = clip(notice.text), tone = "warn" })
+	end
 	if rows and #accounts > 0 then
 		listRows(card, accounts, 31 + 26 * #card, now)
-	end
-	-- The head already says so when nothing was ever read.
-	if rows then
-		table.insert(card, footRow(accounts, now))
 	end
 	view = barView(accounts, now, card)
 end
@@ -729,6 +732,48 @@ local function spend(target: string, saved: SavedReset, account: string)
 	end)
 end
 
+-- Tells OMP which accounts were switched, one call at a time: clicks made
+-- meanwhile go together in the next one.
+local function tell()
+	if telling or next(switching) == nil then
+		return
+	end
+	local sent = table.clone(switching)
+	local changes: { quota.Change } = {}
+	local listed: { [string]: boolean } = {}
+	for _, row in rows or {} do
+		local key = row.accountKey
+		if key and sent[key] ~= nil and not listed[key] then
+			listed[key] = true
+			table.insert(changes, { provider = row.provider, identity = row.identity, paused = sent[key] })
+		end
+	end
+	telling = true
+	quota.setPaused(changes, function(reason)
+		telling = false
+		for key, paused in sent do
+			if switching[key] == paused then
+				switching[key] = nil
+			end
+		end
+		if reason then
+			notice = { text = "Account not switched: " .. reason, at = os.time() * 1000 }
+		else
+			for _, row in rows or {} do
+				if row.accountKey and sent[row.accountKey] ~= nil then
+					row.paused = sent[row.accountKey]
+				end
+			end
+		end
+		redraw()
+		if next(switching) then
+			tell()
+		else
+			refreshNow()
+		end
+	end)
+end
+
 local function onAction(event: WidgetActionEvent): boolean
 	if event.widget ~= WIDGET_ID then
 		return false
@@ -739,7 +784,13 @@ local function onAction(event: WidgetActionEvent): boolean
 		return false
 	end
 
-	if event.act == "open" or event.act == "saved" then
+	if event.act == "pool" then
+		switching[action.account] = action.pause :: boolean
+		notice = nil
+		redraw()
+		tell()
+		return true
+	elseif event.act == "open" or event.act == "saved" then
 		leave()
 		openId = if openId == action.account then nil else action.account
 	elseif event.act == "cancel" then
@@ -804,10 +855,9 @@ function widget.register(refresh: () -> ())
 end
 
 -- A failed reading (`reported` nil) keeps the last good one and says how old it is.
-function widget.update(reported: { any }?, reason: string?, reportedSignedOut: { SignedOut }?)
+function widget.update(reported: { any }?, reason: string?)
 	if reported then
 		rows = reported
-		signedOut = reportedSignedOut or {}
 		readAt = os.time() * 1000
 		failure = nil
 		unread = {}

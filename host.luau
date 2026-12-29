@@ -12,7 +12,7 @@ local latest = 0
 local function refresh()
 	latest += 1
 	local mine = latest
-	quota.fetch(function(rows, reason, signedOut)
+	quota.fetch(function(rows, reason)
 		if mine ~= latest then
 			return
 		end
@@ -22,7 +22,7 @@ local function refresh()
 				refresh()
 			end
 		end)
-		widget.update(rows, reason, signedOut)
+		widget.update(rows, reason)
 		tern.chrome.refresh()
 	end)
 end

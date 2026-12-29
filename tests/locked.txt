@@ -1,0 +1,14 @@
+# OMP refuses the switch: the account stays and the card says why.
+# fixture: locked
+size 900 900
+ready
+plugins load @PACKAGE@
+widgets set omp-quota/usage spacer clock
+wait 1500
+widgets card omp-quota/usage
+expect-node ".wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-pool-']"
+wait 500
+click .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id*='-pool-']:not([data-id*='-off-']) > .wgc-plugin-act:nth-of-type(2)
+shot settle
+wait 1500
+shot refused

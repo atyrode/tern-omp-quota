@@ -28,12 +28,26 @@ account, from the emptiest to the fullest.
   open the account, to read how much and when.
 - A small arrow after the name means that a saved reset can be used now.
 - Click an account to see its other limits and its saved resets.
-- At the foot: signed-out logins and the age of the reading.
+- The switch at the end of a line pauses the account: OMP then uses it only when
+  nothing else is left.
 
 With more accounts than fit, the last ones are counted instead of listed. If a
 reading fails, the card keeps the last good one and says how old it is and why.
 When only Antigravity's fails, its line keeps its last one for 15 minutes and
 then says that there is no reading; open it to read why.
+
+## Pausing an account
+
+OMP has no on and off for an account, so a pause is one of its account rules: all
+of the quota held in reserve, at the lowest priority. OMP then takes every other
+usable account first. New sessions follow at once; open ones follow on their next
+request, unless only nearly used up accounts are left or the account was chosen
+by hand for that session. When every other account is used up, OMP still takes
+a paused one.
+
+The rule is written to `auth.accountPolicies` in OMP's settings on the host, and
+counts for the sessions that run there. Resuming removes it, or puts back the rule
+of your own that it replaced. A provider with a single account has no switch.
 
 ## Saved resets
 

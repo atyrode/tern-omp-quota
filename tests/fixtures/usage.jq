@@ -19,7 +19,7 @@ def allowance(used; h):
     status: (if used >= 1 then "exhausted" else "ok" end) };
 def account(provider; name; credential; limits; resets):
   { provider: provider, fetchedAt: ($now - 40000), limits: limits,
-    metadata: { email: (name + "@example.com"), accountId: ("acct-" + name), credentialId: credential } }
+    metadata: { email: (name + "@example.com"), accountId: ("acct-" + name), orgId: ("org-" + name), credentialId: credential } }
   + (if resets == 0 then {} else { resetCredits: { availableCount: resets, redeemableCount: 1,
       credits: [range(resets) | { id: "credit-\(.)", remainingCount: 1, status: "available", usable: (. == 0),
         # The second of two clears less than the first, as OMP reports them.

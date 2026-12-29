@@ -56,11 +56,15 @@ type Row = {
 	-- A calendar month, whatever its length.
 	monthly: boolean?,
 	measuredAt: number?,
+	-- The fields OMP's routing rules name this account by.
+	identity: any?,
+	-- Whether such a rule keeps it for last; nil when that cannot be switched.
+	paused: boolean?,
 }
 
-type SignedOut = { provider: string, email: string?, name: string? }
+type Callback = (rows: { Row }?, reason: string?) -> ()
 
-type Callback = (rows: { Row }?, reason: string?, signedOut: { SignedOut }?) -> ()
+export type Change = { provider: string, identity: any, paused: boolean }
 
 type Account = {
 	provider: string,
@@ -341,7 +345,7 @@ local function policyKey(provider: string, identity: any): string
 	return table.concat({ provider, tostring(identity.accountId), string.lower(tostring(identity.email)), tostring(identity.orgId) }, "\0")
 end
 
-local function parseUsage(stdout: string): ({ Row }?, string?, { SignedOut }?)
+local function parseUsage(stdout: string): ({ Row }?, string?)
 	if not string.find(stdout, "%S") then
 		return nil, "OMP returned no usage data."
 	end
@@ -462,6 +466,7 @@ local function parseUsage(stdout: string): ({ Row }?, string?, { SignedOut }?)
 					spanMs = if spanMs and spanMs > 0 then spanMs else nil,
 					monthly = monthly,
 					measuredAt = measuredAt,
+					identity = if entry.status then report else metadata,
 				})
 			end
 		end
@@ -479,26 +484,12 @@ local function parseUsage(stdout: string): ({ Row }?, string?, { SignedOut }?)
 				resetTarget = resetTarget,
 				status = entry.status or "unknown",
 				measuredAt = measuredAt,
+				identity = if entry.status then report else metadata,
 			})
 		end
 	end
 
-	local signedOut: { SignedOut } = {}
-	if type(payload.disabledCredentials) == "table" then
-		for _, credential in ipairs(payload.disabledCredentials) do
-			if type(credential) == "table" and type(credential.provider) == "string" then
-				table.insert(signedOut, {
-					provider = credential.provider,
-					email = if emailIdentity(credential.email) then credential.email else nil,
-				})
-			end
-		end
-	end
-
-	if #rows == 0 and #signedOut == 0 then
-		return nil, "OMP reported no quota windows."
-	end
-	return rows, nil, signedOut
+	return rows, nil
 end
 
 local function profileExecutable(program: string): string?
@@ -601,12 +592,12 @@ local function parseAntigravity(stdout: string, now: number): { Row }?
 	return if #rows > 0 then rows else nil
 end
 
-local function readAntigravity(done: (rows: { Row }, signedOut: SignedOut?) -> ())
+local function readAntigravity(done: (rows: { Row }) -> ())
 	-- Each call would leave a log file of its own in agy's folder. The option goes
 	-- first: agy 1.6.4 no longer takes it after "usage".
 	run("agy", { "--log-file", "/dev/null", "usage", "--json" }, 20000, function(exit)
 		if not exit then
-			done({}, nil)
+			done({})
 			return
 		end
 		local now = os.time() * 1000
@@ -615,46 +606,174 @@ local function readAntigravity(done: (rows: { Row }, signedOut: SignedOut?) -> (
 			antigravityRows, antigravityAt = rows, now
 		elseif string.find(string.lower(exit.stderr .. exit.stdout), "sign in", 1, true) then
 			antigravityRows, antigravityAt = {}, 0
-			done({}, { provider = "antigravity", name = "Antigravity" })
-			return
 		elseif now - antigravityAt > ANTIGRAVITY_KEPT_MS then
 			local row = antigravityRow(now)
 			row.status = "unknown"
 			row.detail = "Gemini models · " .. (failure("agy", exit) or "agy gave no quota")
 			antigravityRows = { row }
 		end
-		done(antigravityRows, nil)
+		done(antigravityRows)
 	end)
 end
 
--- One reading of every account, once both tools have answered. Without OMP's
--- there is none; without Antigravity's, only its line is missing.
+---- pausing accounts ---------------------------------------------------------
+
+-- OMP has no switch for an account. A rule that holds back all of its quota, at
+-- the lowest priority, makes OMP take every other usable account first, also in
+-- sessions already open. The reserve alone would not do: accounts nearly used up
+-- are in theirs too, and a paused one could win.
+local POLICIES = "auth.accountPolicies"
+local PAUSED_RESERVE, PAUSED_PRIORITY = 100, -1000
+-- The rules that pausing replaced, to put back.
+local REPLACED_KEY = "replacedPolicies"
+
+local function pauses(policy: any): boolean
+	return policy.reservePct == PAUSED_RESERVE and policy.priority == PAUSED_PRIORITY
+end
+
+-- Whether a rule is about this account: each field it gives is the account's.
+local function concerns(policy: any, provider: string, identity: any): boolean
+	if type(policy) ~= "table" or policy.provider ~= provider or type(policy.account) ~= "table" then
+		return false
+	end
+	for field, value in policy.account do
+		if string.lower(tostring(value)) ~= string.lower(tostring(identity[field])) then
+			return false
+		end
+	end
+	return next(policy.account) ~= nil
+end
+
+local function readPolicies(done: (policies: { any }?, reason: string?) -> ())
+	run("omp", { "config", "get", POLICIES, "--json" }, 15000, function(exit)
+		local reason = failure("omp", exit)
+		if not exit or reason then
+			done(nil, reason)
+			return
+		end
+		local decoded, payload = pcall(tern.json.decode, exit.stdout)
+		local policies = if decoded and type(payload) == "table" then payload.value else nil
+		if type(policies) ~= "table" then
+			done(nil, "OMP gave no account rules")
+			return
+		end
+		done(policies, nil)
+	end)
+end
+
+-- Pauses or resumes accounts. OMP refuses to start with two rules for one
+-- account, so a rule that is there is changed in its place, and nothing is
+-- written unless the rules could be read.
+function quota.setPaused(changes: { Change }, callback: (reason: string?) -> ())
+	readPolicies(function(policies, reason)
+		if not policies then
+			callback(reason)
+			return
+		end
+		local readable, replaced = pcall(tern.kv.get, REPLACED_KEY)
+		if not readable or type(replaced) ~= "table" then
+			replaced = {}
+		end
+		local rules: { any } = {}
+		local found: { [Change]: boolean } = {}
+		for _, policy in ipairs(policies) do
+			local rule: any = policy
+			for _, change in changes do
+				if concerns(policy, change.provider, change.identity) then
+					found[change] = true
+					local key = tern.sha256(policyKey(policy.provider, policy.account))
+					if change.paused and not pauses(policy) then
+						replaced[key] = policy
+						rule = {
+							provider = policy.provider,
+							account = policy.account,
+							reservePct = PAUSED_RESERVE,
+							priority = PAUSED_PRIORITY,
+						}
+					elseif not change.paused and pauses(policy) then
+						rule = replaced[key]
+					end
+				end
+			end
+			if rule then
+				table.insert(rules, rule)
+			end
+		end
+		for _, change in changes do
+			if change.paused and not found[change] then
+				local account = { email = change.identity.email, orgId = change.identity.orgId }
+				replaced[tern.sha256(policyKey(change.provider, account))] = nil
+				table.insert(rules, {
+					provider = change.provider,
+					account = account,
+					reservePct = PAUSED_RESERVE,
+					priority = PAUSED_PRIORITY,
+				})
+			end
+		end
+		if not pcall(tern.kv.set, REPLACED_KEY, replaced) then
+			callback("could not write to disk")
+			return
+		end
+		run("omp", { "config", "set", POLICIES, tern.json.encode(tern.json.array(rules)) }, 15000, function(exit)
+			callback(failure("omp", exit))
+		end)
+	end)
+end
+
+-- Tells which accounts are paused. An account can be switched when OMP has
+-- another one of its provider to take instead.
+local function markPaused(rows: { Row }, policies: { any })
+	local accounts: { [string]: number } = {}
+	for _, row in rows do
+		accounts[row.provider] = math.max(accounts[row.provider] or 0, row.account)
+	end
+	for _, row in rows do
+		local identity = row.identity
+		if accounts[row.provider] > 1 and row.accountKey and identity and emailIdentity(identity.email) then
+			row.paused = false
+			for _, policy in ipairs(policies) do
+				if concerns(policy, row.provider, identity) and pauses(policy) then
+					row.paused = true
+				end
+			end
+		end
+	end
+end
+
+-- One reading of every account, once OMP and Antigravity have answered. Without
+-- OMP's there is none; without Antigravity's, only its line is missing.
 function quota.fetch(callback: Callback)
-	local waiting = 2
-	local rows: { Row }?, reason: string?, signedOut: { SignedOut }? = nil, nil, nil
-	local antigravity: { Row }, antigravityOut: SignedOut? = {}, nil
+	local waiting = 3
+	local rows: { Row }?, reason: string? = nil, nil
+	local antigravity: { Row } = {}
+	local policies: { any }? = nil
 	local function arrived()
 		waiting -= 1
 		if waiting > 0 then
 			return
 		end
-		if rows and signedOut then
-			table.move(antigravity, 1, #antigravity, #rows + 1, rows)
-			if antigravityOut then
-				table.insert(signedOut, antigravityOut)
+		if rows then
+			if policies then
+				markPaused(rows, policies)
 			end
+			table.move(antigravity, 1, #antigravity, #rows + 1, rows)
 		end
-		callback(rows, reason, signedOut)
+		callback(rows, reason)
 	end
 	run("omp", { "usage", "--json", "--no-extensions" }, 30000, function(exit)
 		reason = failure("omp", exit)
 		if exit and not reason then
-			rows, reason, signedOut = parseUsage(exit.stdout)
+			rows, reason = parseUsage(exit.stdout)
 		end
 		arrived()
 	end)
-	readAntigravity(function(found, out)
-		antigravity, antigravityOut = found, out
+	readPolicies(function(found)
+		policies = found
+		arrived()
+	end)
+	readAntigravity(function(found)
+		antigravity = found
 		arrived()
 	end)
 end

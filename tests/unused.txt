@@ -6,7 +6,7 @@ plugins load @PACKAGE@
 widgets set omp-quota/usage spacer clock
 wait 1500
 widgets card omp-quota/usage
-expect-node ".wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id='foot']"
+expect-node ".wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-']"
 wait 500
 click .wgc[data-widget='omp-quota/usage'] .wgc-plugin-row[data-id^='a-'][data-tone='accent'] > .wgc-plugin-act
 shot settle

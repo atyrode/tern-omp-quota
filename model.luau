@@ -62,6 +62,8 @@ export type Account = {
 	resets: number,
 	savedResets: { SavedReset },
 	resetTarget: string?,
+	-- Whether OMP keeps it for last; nil when that cannot be switched.
+	paused: boolean?,
 }
 
 local HOUR = 3600000
@@ -204,6 +206,7 @@ function model.accounts(rows: { any }, now: number): { Account }
 				resets = row.credits or 0,
 				savedResets = {},
 				resetTarget = row.resetTarget,
+				paused = row.paused,
 			}
 			for _, saved in row.savedResets or {} do
 				table.insert(account.savedResets, {

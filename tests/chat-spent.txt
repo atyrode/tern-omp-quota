@@ -5,4 +5,5 @@ ready
 plugins load @PACKAGE@
 widgets set spacer omp-quota/usage spacer
 wait 3000
+expect-node ".wg[data-widget='omp-quota/usage'][data-tone='empty']"
 shot chat-spent

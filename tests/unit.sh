@@ -13,9 +13,14 @@ local agyInstalled = false
 -- OMP's account rules; nil when it cannot tell them.
 local policies = {}
 local later = {}
+local env, files = {}, {}
 local tern = {
-	getenv = function() return nil end,
-	fs = { exists = function() return false end },
+	getenv = function(name) return env[name] end,
+	fs = {
+		exists = function(path) return files[path] ~= nil end,
+		read = function(path) return files[path] or error("gone") end,
+		list = function(path) return files[path] end,
+	},
 	log = { warn = function() end },
 	now = function() return clock end,
 	on = function(name, handler) handlers[name] = handler end,
@@ -67,11 +72,12 @@ module() {
 	echo "end)()"
 	echo "local $1 = modules['./$1']"
 }
-for name in quota widget; do
+for name in quota widget chat; do
 	{
 		cat "$work/host"
 		module quota
-		[ $name = quota ] || { module model; module widget; }
+		[ $name != widget ] || { module model; module widget; }
+		[ $name != chat ] || module chat
 		cat "$root/tests/$name.luau"
 	} > "$work/$name.luau"
 	luau "$work/$name.luau"

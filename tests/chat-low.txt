@@ -1,0 +1,9 @@
+# The chat on screen is held back by its 5h limit.
+# chat: anthropic/13
+# fixture: short
+size 900 240
+ready
+plugins load @PACKAGE@
+widgets set spacer omp-quota/usage spacer
+wait 3000
+shot chat-low

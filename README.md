@@ -7,8 +7,10 @@ read in a second. It shows only what OMP and Antigravity report, no forecast.
 
 ## What it shows
 
-**In the bar:** how many accounts are available and how many are nearly used up,
-for example `4 available · 2 nearly used up`.
+**In the bar:** the account the OMP chat on screen uses, how full its weekly or
+monthly limit is, and its 5h limit: `ember 47% · 5h 79%`. Without such a chat,
+only an icon, which turns orange when all accounts are nearly used up and red when
+nothing is left. See [Following the chat](#following-the-chat).
 
 **In the card** (rest the pointer on the widget, or click it): one line per
 account, from the emptiest to the fullest.
@@ -81,12 +83,27 @@ tern plugin install github.com/atyrode/tern-omp-quota
 
 Open the command palette, choose **Edit widgets…** and add **OMP Quota**. Add
 **Flexible space** before it to push it to the right. Only the host plugin is
-needed: no desktop companion, SSH configuration or OMP extension.
+needed: no desktop companion or SSH configuration.
 
 Antigravity's line needs its CLI, `agy`, signed in on the same host. Without it
 the rest works the same. Reading its usage spends no quota.
 
 The host reads usage when the plugin loads and about every two minutes after.
+
+## Following the chat
+
+OMP does not tell which account a chat uses, so the chat has to note it. For each
+pane, an OMP extension keeps one file on the host:
+
+```
+${XDG_STATE_HOME:-~/.local/state}/omp-quota/panes/<TERN_PANE>.json
+{"provider":"anthropic","credentialId":7}
+```
+
+`credentialId` is the number `omp usage --json` gives as `metadata.credentialId`:
+the login that signed the chat's latest answer. The extension removes the file
+when the chat ends. Without these files the bar stays an icon and the card works
+the same.
 
 ## Development
 
@@ -100,7 +117,9 @@ tern plugin unlink omp-quota  # remove it and stop polling
 - `quota.luau` runs `omp` and `agy` and parses their answers.
 - `model.luau` finds each account's limits and its group.
 - `widget.luau` and `card.css` draw the bar and the card.
-- `host.luau` schedules the readings.
+- `chat.luau` finds the login the chat on screen uses.
+- `host.luau` schedules the readings; `window.luau` tells it when another pane
+  comes on screen.
 
 ## Tests
 

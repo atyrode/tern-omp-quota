@@ -1,14 +1,36 @@
-/* The bar. Calm ink; only the icon turns when no account is comfortable. */
+/* The bar. Calm ink until the chat's account runs low. The fill only takes the
+   color of the limit it draws; the text also speaks for the 5h limit. */
 .wg[data-widget='omp-quota/usage'] > .wg-v {
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 }
 
-.wg[data-widget='omp-quota/usage'][data-tone='low'] > .wg-ico {
+.wg[data-widget='omp-quota/usage']:is([data-tone='low'], [data-tone='low-short']) > .wg-v {
+	color: var(--warn-ink);
+}
+
+.wg[data-widget='omp-quota/usage']:is([data-tone='empty'], [data-tone='empty-short']) > .wg-v {
+	color: var(--bad-ink);
+}
+
+.wg[data-widget='omp-quota/usage'][data-tone='low'] {
+	--wg-fill: var(--warn);
+}
+
+.wg[data-widget='omp-quota/usage'][data-tone='empty'] {
+	--wg-fill: var(--bad);
+}
+
+/* Without a chat on screen: the icon alone. */
+.wg[data-widget='omp-quota/usage'][data-tone^='idle'] > :is(.wg-bar, .wg-v:empty) {
+	display: none;
+}
+
+.wg[data-widget='omp-quota/usage'][data-tone='idle-low'] > .wg-ico {
 	color: var(--warn);
 }
 
-.wg[data-widget='omp-quota/usage'][data-tone='empty'] > .wg-ico {
+.wg[data-widget='omp-quota/usage'][data-tone='idle-empty'] > .wg-ico {
 	color: var(--bad);
 }
 

@@ -29,13 +29,14 @@ case " $* " in
 	[ "$name" = reset-ok ] && exit 0
 	[ "$name" != stale ] || : > "$state/fail-next"
 	[ "$name" != unconfirmed ] || { echo "Couldn't confirm whether the reset applied" >&2; exit 1; }
+	[ "$name" != refused ] || { echo "ember: saved resets unavailable (Failed to load saved resets), so nothing was spent." >&2; exit 1; }
 	echo "This is a stand-in: nothing was spent" >&2
 	exit 3
 	;;
 esac
 case $name in
 loading) sleep 20 ;;
-reset-ok | unconfirmed | locked) read_fixture usage 0 ;;
+reset-ok | unconfirmed | refused | locked) read_fixture usage 0 ;;
 # The 5h limit nearly used up on one account and used up on another.
 short)
 	read_fixture usage 0 | jq --argjson now "$(date +%s)000" '

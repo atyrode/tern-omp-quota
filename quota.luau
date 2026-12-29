@@ -812,6 +812,22 @@ function quota.fetch(callback: Callback)
 	end)
 end
 
+-- Why OMP spent nothing, as far as its answer tells. It looks the account's
+-- resets up before it spends one, which Anthropic often turns down (issue #8);
+-- OMP does not pass that reason on. After a try that got past the first lookup it
+-- turns others away for a minute.
+local function refusal(said: string, target: string): string
+	if string.find(said, "saved resets unavailable", 1, true)
+		or string.find(said, "couldn't load this account's saved resets", 1, true)
+	then
+		local provider = if string.find(target, "anthropic/", 1, true) == 1 then "Anthropic" else "OpenAI"
+		return `{provider} check failed. Try again in a minute.`
+	elseif string.find(said, "try again in a minute", 1, true) then
+		return "OMP waits a minute between tries. Try again then."
+	end
+	return "OMP refused it"
+end
+
 -- Spends one saved reset. This cannot be undone: call it only for a click that
 -- confirmed this very reset. The reason is for the card, so it holds none of
 -- OMP's own words, which name accounts.
@@ -849,7 +865,7 @@ function quota.spendReset(target: string, creditId: string, before: Before, call
 			callback("spent")
 		elseif string.find(said, "nothing was spent", 1, true) or string.find(said, "nothing to reset", 1, true) then
 			mark(nil, false)
-			callback("refused", "OMP refused it")
+			callback("refused", refusal(said, target))
 		else
 			mark(os.time() * 1000 + LATE_MS, false)
 			callback("unknown")

@@ -123,7 +123,8 @@ tern plugin unlink omp-quota  # remove it and stop polling
 - `quota.luau` runs `omp` and `agy` and parses their answers.
 - `model.luau` finds each account's limits and its group.
 - `widget.luau` and `card.css` draw the bar and the card.
-- `chat.luau` finds the login the chat on screen uses.
+- `chat.luau` finds the login the chat on screen uses, with `shown.sh`, which asks
+  Tern what it shows.
 - `host.luau` schedules the readings; `window.luau` tells it when another pane
   comes on screen.
 
@@ -143,4 +144,13 @@ render one state:
 
 ```sh
 tests/render.sh /tmp/omp-quota-shots . tests/open.txt
+```
+
+To try the bar with real chats, give `tests/chain.sh` the OMP extension that
+keeps the notes. It starts a Tern of its own and sends one short prompt to
+Anthropic and one to OpenAI, so it uses a little quota. It needs Linux, `tern`,
+`jq` and `omp`, signed in to both:
+
+```sh
+tests/chain.sh path/to/account.ts
 ```

@@ -17,7 +17,7 @@ local function row(account, state, extra)
 		provider = "anthropic", account = account, accountKey = "key-" .. account, accountEmail = `user{account}@example.com`,
 		label = "Claude 7 Day", limitId = "anthropic:7d", shared = true, blocked = shape.blocked == true, used = shape.used,
 		status = shape.status, spanMs = 168 * HOUR, resetsAt = now + (shape.hours or 60) * HOUR, measuredAt = now,
-		credits = 1, resetTarget = "anthropic/" .. account,
+		credits = 1, resetTarget = "anthropic/" .. account, logins = { account },
 		savedResets = { { id = "secret-credit", usable = true, clears = { "anthropic:7d" }, remaining = 1, settling = false } },
 	}
 	for key, value in extra or {} do
@@ -139,9 +139,11 @@ for _, line in view().card do
 	end
 end
 same(table.concat(names, ", "), "user4 10%, user3 50%, user2 95%, user1 100%", "from empty to full")
-same(view().text, "2 available · 1 nearly used up", "the bar")
+same(view().tone .. view().text, "idle", "the icon alone while there is quota")
+widget.update({ row(1, "spent"), row(2, "low") }, nil)
+same(view().tone, "idle-low", "only nearly used up ones left")
 widget.update({ row(1, "spent") }, nil, {})
-same(view().text, "1 used up", "nothing left")
+same(view().tone, "idle-empty", "nothing left")
 
 -- Nothing on the card is a forecast.
 widget.update({ row(1, "available", { used = 0.68, resetsAt = now + 151 * HOUR + 30000 }) }, nil, {})
@@ -177,7 +179,7 @@ assert(string.find(line.id, "-short-", 1, true), "the week keeps its calm ink")
 same(line.chart.marks[1].title, "60% of the 5h window has passed", "the pie of the time it shows")
 line = beside(1, "exhausted")
 same(line.text .. " " .. line.tone, "5h back in 2h error", "used up by the 5h limit")
-same(view().text, "1 used up", "and counted so")
+same(view().tone, "idle-empty", "and the icon says so")
 line = beside(1, "exhausted", 1, "exhausted")
 same(line.text, "back in 2d12h", "both used up: the last one back")
 widget.update({ row(1, "spent", { label = "Claude 5 Hour", limitId = "anthropic:5h", spanMs = 5 * HOUR, resetsAt = now + 4 * HOUR + 30000 }),
@@ -226,13 +228,14 @@ same(named("user1").actions[2].id .. " " .. tostring(named("user1").actions[2].s
 same(named("user1").actions[3].id, "saved", "beside the saved reset's mark")
 local before = refreshes
 click(named("user2"), "pool")
-same(view().text, "1 available", "a paused account is not counted")
+same(view().tone, "idle", "one is left")
 same(find("^g%-paused").label, "used last", "says what a pause is")
 same(named("user2").tone, "muted", "steps back")
 same(#named("user2").chart.marks, 1, "without the sign of unused quota")
 same(#calls, 1, "tells OMP once")
 -- Clicks while OMP is being told go together in the next call.
 click(named("user1"), "pool")
+same(view().tone, "idle-empty", "paused accounts do not count")
 click(named("user2"), "pool")
 same(#calls, 1, "one call at a time")
 policies = written()
@@ -259,4 +262,27 @@ end
 widget.update(many, nil)
 same(named("user7").actions[2].selected, false, "a paused account among many")
 assert(#view().card <= 32, "at most 32 rows")
+
+-- The bar speaks for the account of the chat on screen.
+local function five(account, used, status)
+	return row(account, "available", { label = "Claude 5 Hour", limitId = "anthropic:5h", spanMs = 5 * HOUR, used = used, status = status, resetsAt = now + 2 * HOUR })
+end
+widget.update({ five(1, 0.79, "ok"), row(1, "available", { used = 0.47 }), row(2, "low"), five(3, 0.95, "warning"), row(3, "available", { used = 0.3 }), row(4, "unknown"), row(5, "available", { used = 0.2, logins = { 5, 50 } }) }, nil)
+local function bar(credentialId, provider)
+	widget.follow(credentialId and { provider = provider or "anthropic", credentialId = credentialId })
+	local shown = view()
+	return `{shown.icon} {shown.text} {shown.value} {shown.tone}`
+end
+same(bar(1), "provider-anthropic user1 47% · 5h 79% 0.47 calm", "both limits")
+same(bar(2), "provider-anthropic user2 95% 0.95 low", "nearly used up")
+same(bar(3), "provider-anthropic user3 30% · 5h 95% 0.3 low-short", "by the 5h limit: the fill stays calm")
+same(bar(4), "provider-anthropic user4 — nil idle", "no reading: no bar to fill")
+same(bar(50), "provider-anthropic user5 20% 0.2 calm", "another login of the same account")
+same(bar(9), "gauge  nil idle", "a login the reading does not have")
+same(bar(1, "openai-codex"), "gauge  nil idle", "the same number of another provider")
+same(bar(nil), "gauge  nil idle", "no chat on screen")
+bar(1)
+scan(view())
+widget.update(nil, "omp timed out")
+assert(string.find(view().text, "user1 47%% · 5h 79%% · .+ old"), "an old reading says so")
 print("widget: ok")

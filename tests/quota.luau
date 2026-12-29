@@ -60,6 +60,8 @@ same(#rows, 2, "rows")
 same(rows[1].shared, true, "a shared limit")
 same(rows[2].shared, false, "extra usage is not shared")
 same(rows[1].resetTarget, "anthropic/7", "reset target")
+same(table.concat(rows[1].logins, " "), "7", "its login")
+assert(table.find(read({ reports = { report("a", "org-1", { metadata = { email = "one@example.com", credentialId = 7, credentialIds = { 7, 12 } } }) } })[1].logins, 12), "every login of the account")
 same(#rows[1].savedResets, 1, "only resets that are left, by a safe id")
 same(read({ reports = { report("a", "org-1") }, orgPolicyRejectedAccounts = {
 	{ provider = "anthropic", accountId = "acct-a", email = "one@example.com", orgId = "org-1" } } })[1].blocked, true, "refused by policy")

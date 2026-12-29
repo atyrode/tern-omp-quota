@@ -7,8 +7,10 @@ read in a second. It shows only what OMP and Antigravity report, no forecast.
 
 ## What it shows
 
-**In the bar:** how many accounts are available and how many are nearly used up,
-for example `4 available · 2 nearly used up`.
+**In the bar:** the account the OMP chat on screen uses, how full its weekly or
+monthly limit is, and its 5h limit: `ember 47% · 5h 79%`. Without such a chat,
+only an icon, which turns orange when all accounts are nearly used up and red when
+nothing is left. See [Following the chat](#following-the-chat).
 
 **In the card** (rest the pointer on the widget, or click it): one line per
 account, from the emptiest to the fullest.
@@ -80,13 +82,35 @@ tern plugin install github.com/atyrode/tern-omp-quota
 ```
 
 Open the command palette, choose **Edit widgets…** and add **OMP Quota**. Add
-**Flexible space** before it to push it to the right. Only the host plugin is
-needed: no desktop companion, SSH configuration or OMP extension.
+**Flexible space** before it to push it to the right.
+
+When the window runs on another computer than the host, install the plugin on
+both: the host reads the quotas, and the window tells it when you switch panes.
 
 Antigravity's line needs its CLI, `agy`, signed in on the same host. Without it
 the rest works the same. Reading its usage spends no quota.
 
 The host reads usage when the plugin loads and about every two minutes after.
+
+## Following the chat
+
+OMP does not tell which account a chat uses, so the chat has to note it. For each
+pane, an OMP extension keeps one file on the host:
+
+```
+${XDG_STATE_HOME:-~/.local/state}/omp-quota/panes/<TERN_PANE>.json
+{"provider":"anthropic","credentialId":7,"pid":1234}
+```
+
+`credentialId` is the number `omp usage --json` gives as `metadata.credentialId`:
+the login that signed the chat's latest answer. `pid` is the chat's process. The
+extension removes the file when the chat ends, and the plugin removes those of
+chats that were killed. Without these files the bar stays an icon and the card
+works the same.
+
+Every window gets the same bar, so it also stays an icon while several windows
+with their own sessions are open, or while a window shows another host. To know
+the latter, it needs the plugin on the window's computer too.
 
 ## Development
 
@@ -100,7 +124,10 @@ tern plugin unlink omp-quota  # remove it and stop polling
 - `quota.luau` runs `omp` and `agy` and parses their answers.
 - `model.luau` finds each account's limits and its group.
 - `widget.luau` and `card.css` draw the bar and the card.
-- `host.luau` schedules the readings.
+- `chat.luau` finds the login the chat on screen uses, with `shown.sh`, which asks
+  Tern what it shows.
+- `host.luau` schedules the readings; `window.luau` tells it when another pane
+  comes on screen.
 
 ## Tests
 
@@ -118,4 +145,13 @@ render one state:
 
 ```sh
 tests/render.sh /tmp/omp-quota-shots . tests/open.txt
+```
+
+To try the bar with real chats, give `tests/chain.sh` the OMP extension that
+keeps the notes. It starts a Tern of its own and sends one short prompt to
+Anthropic and one to OpenAI, so it uses a little quota. It needs Linux, `tern`,
+`jq` and `omp`, signed in to both:
+
+```sh
+tests/chain.sh path/to/account.ts
 ```

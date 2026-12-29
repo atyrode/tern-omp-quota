@@ -65,6 +65,7 @@ tern.on("message", function(event)
 	if type(event.data) ~= "table" or event.data.op ~= "focus" then
 		return nil
 	end
+	chat.attend(event.client, event.data.here == true)
 	tern.timer(FOCUS_MS, look)
 	return true
 end)

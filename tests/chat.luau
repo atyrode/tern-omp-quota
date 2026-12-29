@@ -24,10 +24,10 @@ local function news()
 	return text
 end
 -- Tern's answer: `pane` is on screen, 8 is focused in a tab that is not.
-local function screen(pane, exit)
+local function screen(pane, exit, clients)
 	local call = table.remove(calls, 1)
-	same(table.concat(call.argv, " "), "tern inspect --json", "command")
-	call.done(exit or { status = 0, stderr = "", timed_out = false, stdout = json({ sessions = {
+	same(table.concat(call.argv, " "), "sh shown.sh " .. NOTES, "command")
+	call.done(exit or { status = 0, stderr = "", timed_out = false, stdout = json({ clients = clients, sessions = {
 		{ shown = false, tabs = { { shown = true, blocks = { { id = 8, focused = true } } } } },
 		{ shown = true, tabs = {
 			{ shown = false, blocks = { { id = 8, focused = true } } },
@@ -79,4 +79,30 @@ same(news(), "anthropic/8 none", "Tern does not answer")
 chat.look(changed)
 screen(nil)
 same(news(), "", "nothing focused")
+
+-- Tern tells what the first window shows, and every window gets the same bar.
+local function seen(clients)
+	chat.look(changed)
+	screen(8, nil, clients)
+	return news()
+end
+local first, script = { conn = 1, kind = "remote", window = "" }, { conn = 9, kind = "cli", window = "2" }
+same(seen({ first, script }), "anthropic/8", "one window, and a script that is none")
+same(seen({ first, { conn = 2, kind = "window", window = "2" } }), "none", "a second window")
+same(seen({ first }), "anthropic/8", "which closed again")
+chat.attend(1, false)
+same(seen({ first }), "none", "the window shows another host")
+same(seen({ first, { conn = 3, kind = "remote", window = "" } }), "anthropic/8", "another window still looks here")
+chat.attend(1, true)
+same(seen({ first }), "", "it came back")
+chat.attend(1, false)
+same(seen({ { conn = 4, kind = "remote", window = "" } }), "", "a new connection starts afresh")
+
+-- The command cannot even start.
+local run = tern.process.run
+tern.process.run = function() error("no such program") end
+chat.look(changed)
+same(news(), "none", "a failed start forgets the chat")
+tern.process.run = run
+same(seen({ first }), "anthropic/8", "and the next look works")
 print("chat: ok")

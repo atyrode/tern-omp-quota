@@ -678,7 +678,7 @@ local function barView(accounts: { Account }, now: number, card: { WidgetCardRow
 		return { text = "No account signed in", tone = "idle", card = card }
 	end
 	for _, account in accounts do
-		if followed and account.resetTarget == string.format("%s/%d", followed.provider, followed.credentialId) then
+		if followed and account.provider == followed.provider and table.find(account.logins, followed.credentialId) then
 			return chatView(account, now, card)
 		end
 	end

@@ -17,7 +17,7 @@ local function row(account, state, extra)
 		provider = "anthropic", account = account, accountKey = "key-" .. account, accountEmail = `user{account}@example.com`,
 		label = "Claude 7 Day", limitId = "anthropic:7d", shared = true, blocked = shape.blocked == true, used = shape.used,
 		status = shape.status, spanMs = 168 * HOUR, resetsAt = now + (shape.hours or 60) * HOUR, measuredAt = now,
-		credits = 1, resetTarget = "anthropic/" .. account,
+		credits = 1, resetTarget = "anthropic/" .. account, logins = { account },
 		savedResets = { { id = "secret-credit", usable = true, clears = { "anthropic:7d" }, remaining = 1, settling = false } },
 	}
 	for key, value in extra or {} do
@@ -267,7 +267,7 @@ assert(#view().card <= 32, "at most 32 rows")
 local function five(account, used, status)
 	return row(account, "available", { label = "Claude 5 Hour", limitId = "anthropic:5h", spanMs = 5 * HOUR, used = used, status = status, resetsAt = now + 2 * HOUR })
 end
-widget.update({ five(1, 0.79, "ok"), row(1, "available", { used = 0.47 }), row(2, "low"), five(3, 0.95, "warning"), row(3, "available", { used = 0.3 }), row(4, "unknown") }, nil)
+widget.update({ five(1, 0.79, "ok"), row(1, "available", { used = 0.47 }), row(2, "low"), five(3, 0.95, "warning"), row(3, "available", { used = 0.3 }), row(4, "unknown"), row(5, "available", { used = 0.2, logins = { 5, 50 } }) }, nil)
 local function bar(credentialId, provider)
 	widget.follow(credentialId and { provider = provider or "anthropic", credentialId = credentialId })
 	local shown = view()
@@ -277,6 +277,7 @@ same(bar(1), "provider-anthropic user1 47% · 5h 79% 0.47 calm", "both limits")
 same(bar(2), "provider-anthropic user2 95% 0.95 low", "nearly used up")
 same(bar(3), "provider-anthropic user3 30% · 5h 95% 0.3 low-short", "by the 5h limit: the fill stays calm")
 same(bar(4), "provider-anthropic user4 — nil idle", "no reading: no bar to fill")
+same(bar(50), "provider-anthropic user5 20% 0.2 calm", "another login of the same account")
 same(bar(9), "nil  nil idle", "a login the reading does not have")
 same(bar(1, "openai-codex"), "nil  nil idle", "the same number of another provider")
 same(bar(nil), "nil  nil idle", "no chat on screen")

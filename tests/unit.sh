@@ -82,3 +82,22 @@ for name in quota widget chat; do
 	} > "$work/$name.luau"
 	luau "$work/$name.luau"
 done
+
+# shown.sh where the login shell has no tern: it stands beside the program that
+# runs the script. The note of a chat that was killed goes, the others stay.
+mkdir "$work/bin" "$work/app" "$work/notes"
+for tool in sh sed dirname readlink ps rm; do
+	ln -s "$(command -v $tool)" "$work/bin/$tool"
+done
+cp "$(readlink -f "$(command -v sh)")" "$work/app/daemon"
+printf '#!/bin/sh\necho "asked $*"\n' > "$work/app/tern"
+chmod +x "$work/app/tern"
+gone=$(sh -c 'echo $$')
+echo '{"provider":"anthropic","credentialId":1,"pid":'"$gone"'}' > "$work/notes/1.json"
+echo '{"provider":"anthropic","credentialId":2,"pid":'$$'}' > "$work/notes/2.json"
+echo '{"provider":"anthropic","credentialId":3}' > "$work/notes/3.json"
+asked=$(PATH=$work/bin "$work/app/daemon" -c 'sh "$1" "$2"; exit $?' daemon "$root/shown.sh" "$work/notes")
+[ "$asked" = "asked inspect --json" ] || { echo "shown.sh: got '$asked'"; exit 1; }
+left=$(cd "$work/notes" && echo *)
+[ "$left" = "2.json 3.json" ] || { echo "shown.sh: left '$left'"; exit 1; }
+echo "shown: ok"

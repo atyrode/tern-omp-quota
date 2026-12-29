@@ -62,6 +62,7 @@ export type Account = {
 	resets: number,
 	savedResets: { SavedReset },
 	resetTarget: string?,
+	logins: { number },
 	-- Whether OMP keeps it for last; nil when that cannot be switched.
 	paused: boolean?,
 }
@@ -206,6 +207,7 @@ function model.accounts(rows: { any }, now: number): { Account }
 				resets = row.credits or 0,
 				savedResets = {},
 				resetTarget = row.resetTarget,
+				logins = row.logins or {},
 				paused = row.paused,
 			}
 			for _, saved in row.savedResets or {} do

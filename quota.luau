@@ -45,6 +45,8 @@ type Row = {
 	savedResets: { SavedReset }?,
 	-- What `omp usage reset` takes to spend one of this account's resets.
 	resetTarget: string?,
+	-- The numbers OMP gives this account's logins.
+	logins: { number }?,
 	status: string?,
 	limitId: string?,
 	-- Whether it stops everything the account does, not one model or extra usage.
@@ -414,6 +416,13 @@ local function parseUsage(stdout: string): ({ Row }?, string?)
 		local credentialId = finiteNumber(metadata.credentialId)
 		local resetTarget = if credentialId and credentialId > 0 and credentialId % 1 == 0
 			then string.format("%s/%d", provider, credentialId) else nil
+		-- OMP reports several logins of one account together.
+		local logins: { number } = if resetTarget then { credentialId :: number } else {}
+		for _, id in ipairs(if type(metadata.credentialIds) == "table" then metadata.credentialIds else {}) do
+			if type(id) == "number" then
+				table.insert(logins, id)
+			end
+		end
 		local measuredAt = finiteNumber(report.fetchedAt)
 		local saved = if credits then savedResets(provider, resetCredits.credits) else nil
 		if resetTarget and measuredAt then
@@ -457,6 +466,7 @@ local function parseUsage(stdout: string): ({ Row }?, string?)
 					credits = credits,
 					savedResets = saved,
 					resetTarget = resetTarget,
+					logins = logins,
 					limitId = limitId,
 					-- Every model of a Google plan draws on its one allowance.
 					shared = provider == "google-ai-ultra" or (type(limit.scope) == "table" and limit.scope.shared == true),
@@ -482,6 +492,7 @@ local function parseUsage(stdout: string): ({ Row }?, string?)
 				credits = credits,
 				savedResets = saved,
 				resetTarget = resetTarget,
+				logins = logins,
 				status = entry.status or "unknown",
 				measuredAt = measuredAt,
 				identity = if entry.status then report else metadata,

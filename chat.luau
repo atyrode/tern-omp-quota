@@ -10,6 +10,8 @@ local NOTE_BYTES = 4096
 local pane: number? = nil
 local login: Login? = nil
 local looking, lookAgain = false, false
+-- The windows, by their connection's number, that show a pane of another host.
+local elsewhere: { [number]: boolean } = {}
 
 local function folder(): string?
 	local state = tern.getenv("XDG_STATE_HOME")
@@ -65,9 +67,31 @@ local function noted(): boolean
 	return listed and #names > 0
 end
 
+-- Every window gets the same bar, and Tern tells what the first one shows. So a
+-- second window, or none that looks at this host, leaves no chat to follow.
+local function followable(clients: { any }): boolean
+	local away: { [number]: boolean } = {}
+	local here, other = false, false
+	for _, client in ipairs(clients) do
+		if client.kind == "cli" then
+			continue
+		elseif elsewhere[client.conn] then
+			away[client.conn] = true
+		elseif type(client.window) == "string" and client.window ~= "" then
+			other = true
+		else
+			here = true
+		end
+	end
+	elsewhere = away
+	return not other and (here or next(away) == nil)
+end
+
 local function onScreen(stdout: string): number?
 	local decoded, state = pcall(tern.json.decode, stdout)
 	if not decoded or type(state) ~= "table" or type(state.sessions) ~= "table" then
+		return nil
+	elseif not followable(if type(state.clients) == "table" then state.clients else {}) then
 		return nil
 	end
 	for _, session in ipairs(state.sessions) do
@@ -82,6 +106,13 @@ local function onScreen(stdout: string): number?
 	return nil
 end
 
+-- Window `client` says whether the pane it shows is one of this host.
+function chat.attend(client: number?, here: boolean)
+	if client then
+		elsewhere[client] = if here then nil else true
+	end
+end
+
 -- Asks Tern which pane is on screen, then reads its note. Asking takes a tenth of
 -- a second of work, so it is spared where no chat leaves notes.
 function chat.look(changed: (login: Login?) -> ())
@@ -94,7 +125,7 @@ function chat.look(changed: (login: Login?) -> ())
 		return
 	end
 	looking = true
-	local started = pcall(tern.process.run, { "tern", "inspect", "--json" }, { timeout_ms = 5000 }, function(exit)
+	local started = pcall(tern.process.run, { "sh", "shown.sh", folder() :: string }, { timeout_ms = 5000 }, function(exit)
 		looking = false
 		pane = if exit.status == 0 then onScreen(exit.stdout) else nil
 		chat.reread(changed)
@@ -105,6 +136,8 @@ function chat.look(changed: (login: Login?) -> ())
 	end)
 	if not started then
 		looking = false
+		pane = nil
+		chat.reread(changed)
 	end
 end
 

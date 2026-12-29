@@ -82,8 +82,10 @@ tern plugin install github.com/atyrode/tern-omp-quota
 ```
 
 Open the command palette, choose **Edit widgets…** and add **OMP Quota**. Add
-**Flexible space** before it to push it to the right. Only the host plugin is
-needed: no desktop companion or SSH configuration.
+**Flexible space** before it to push it to the right.
+
+When the window runs on another computer than the host, install the plugin on
+both: the host reads the quotas, and the window tells it when you switch panes.
 
 Antigravity's line needs its CLI, `agy`, signed in on the same host. Without it
 the rest works the same. Reading its usage spends no quota.
@@ -97,13 +99,17 @@ pane, an OMP extension keeps one file on the host:
 
 ```
 ${XDG_STATE_HOME:-~/.local/state}/omp-quota/panes/<TERN_PANE>.json
-{"provider":"anthropic","credentialId":7}
+{"provider":"anthropic","credentialId":7,"pid":1234}
 ```
 
 `credentialId` is the number `omp usage --json` gives as `metadata.credentialId`:
-the login that signed the chat's latest answer. The extension removes the file
-when the chat ends. Without these files the bar stays an icon and the card works
-the same.
+the login that signed the chat's latest answer. `pid` is the chat's process. The
+extension removes the file when the chat ends, and the plugin removes those of
+chats that were killed. Without these files the bar stays an icon and the card
+works the same.
+
+Every window gets the same bar, so it also stays an icon while several windows
+with their own sessions are open, or while the window shows another host.
 
 ## Development
 

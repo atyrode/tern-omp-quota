@@ -731,26 +731,29 @@ function quota.setPaused(changes: { Change }, callback: (reason: string?) -> ())
 end
 
 -- Tells which accounts are paused. An account can be switched when OMP has
--- another one of its provider to take instead, and a rule can name it alone: OMP
--- refuses one that fits two logins, as an address without its organisation can.
+-- another one of its provider to take instead, and its address and organisation
+-- name it alone. OMP stops at a rule that fits two logins, which one by address
+-- alone would come to do once that address gets another login.
 local function markPaused(rows: { Row }, policies: { any })
 	local accounts: { [string]: number } = {}
-	local logins: { [string]: { [number]: boolean } } = {}
+	local logins: { [string]: number } = {}
+	local shared: { [string]: boolean } = {}
+	local function login(row: Row): string
+		return table.concat({ row.provider, tostring(row.identity.email), tostring(row.identity.orgId) }, "\0")
+	end
 	for _, row in rows do
 		accounts[row.provider] = math.max(accounts[row.provider] or 0, row.account)
 		if row.identity then
-			local address = row.provider .. "\0" .. tostring(row.identity.email)
-			logins[address] = logins[address] or {}
-			logins[address][row.account] = true
+			local key = login(row)
+			shared[key] = shared[key] or (logins[key] or row.account) ~= row.account
+			logins[key] = row.account
 		end
 	end
 	for _, row in rows do
 		local identity = row.identity
-		if accounts[row.provider] > 1 and row.accountKey and identity and emailIdentity(identity.email) then
-			local sharing = logins[row.provider .. "\0" .. identity.email]
-			if not identity.orgId and next(sharing, next(sharing)) ~= nil then
-				continue
-			end
+		if accounts[row.provider] > 1 and row.accountKey and identity and emailIdentity(identity.email)
+			and identifier(identity.orgId) and not shared[login(row)]
+		then
 			row.paused = false
 			for _, policy in ipairs(policies) do
 				if concerns(policy, row.provider, identity) and pauses(policy) then

@@ -304,6 +304,10 @@ policies = switch(pause(true))
 same(marked(report("a", "org-1"), report("b", "org-2")), "true false", "which one is paused")
 same(marked(report("a", "org-1")), "nil", "the only account cannot be")
 same(marked(report("a", nil), report("b", "org-2")), "nil false", "a rule by address alone would fit both")
+local alone = report("a", nil)
+alone.metadata.email = "three@example.com"
+same(marked(alone, report("b", "org-2")), "nil false", "nor may one be written that could later")
+same(marked(report("a", "org-1"), report("b", "org-1"), report("c", "org-2")), "nil nil false", "two logins of one address and organisation")
 policies = { { provider = "anthropic", account = { email = "One@example.com", orgId = "org-1" }, reservePct = 100 } }
 same(marked(report("a", "org-1"), report("b", "org-2")), "false false", "a reserve of his own is no pause")
 policies = nil

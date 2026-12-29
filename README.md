@@ -50,7 +50,13 @@ session.
 The rule is written to `auth.accountPolicies` in OMP's settings on the host, and
 counts for the sessions that run there. Resuming removes it, or puts back the rule
 of your own that it replaced. There is no switch for a provider with a single
-account, nor for a login without an organisation whose address has another login.
+account, nor for a login that its address and organisation do not name alone.
+
+To undo every account rule by hand, yours included:
+
+```sh
+omp config set auth.accountPolicies '[]'
+```
 
 ## Saved resets
 

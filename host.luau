@@ -65,8 +65,10 @@ tern.on("message", function(event)
 	if type(event.data) ~= "table" or event.data.op ~= "focus" then
 		return nil
 	end
-	chat.attend(event.client, event.data.here == true)
-	tern.timer(FOCUS_MS, look)
+	local news = chat.attend(event.client, event.data.here == true)
+	if news or event.data.moved then
+		tern.timer(FOCUS_MS, look)
+	end
 	return true
 end)
 

@@ -109,7 +109,8 @@ chats that were killed. Without these files the bar stays an icon and the card
 works the same.
 
 Every window gets the same bar, so it also stays an icon while several windows
-with their own sessions are open, or while the window shows another host.
+with their own sessions are open, or while a window shows another host. To know
+the latter, it needs the plugin on the window's computer too.
 
 ## Development
 

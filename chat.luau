@@ -12,6 +12,8 @@ local login: Login? = nil
 local looking, lookAgain = false, false
 -- The windows, by their connection's number, that show a pane of another host.
 local elsewhere: { [number]: boolean } = {}
+-- The key of the window that Tern is asked about; the first one's is empty.
+local window = ""
 
 local function folder(): string?
 	local state = tern.getenv("XDG_STATE_HOME")
@@ -67,31 +69,42 @@ local function noted(): boolean
 	return listed and #names > 0
 end
 
--- Every window gets the same bar, and Tern tells what the first one shows. So a
--- second window, or none that looks at this host, leaves no chat to follow.
-local function followable(clients: { any }): boolean
+-- The key of the window whose chat to follow. Every window gets the same bar, so
+-- there is none while several are open, or while one shows another host.
+local function windowToFollow(clients: { any }): string?
 	local away: { [number]: boolean } = {}
-	local here, other = false, false
+	local only: string? = nil
+	local one = true
 	for _, client in ipairs(clients) do
-		if client.kind == "cli" then
+		local key = if type(client.window) == "string" then client.window else ""
+		-- The Mac's quick terminal stays connected while hidden, and has no bar.
+		if client.kind == "cli" or key == "quick" then
 			continue
-		elseif elsewhere[client.conn] then
-			away[client.conn] = true
-		elseif type(client.window) == "string" and client.window ~= "" then
-			other = true
-		else
-			here = true
 		end
+		if elsewhere[client.conn] then
+			away[client.conn] = true
+			one = false
+		end
+		if only and only ~= key then
+			one = false
+		end
+		only = key
 	end
 	elsewhere = away
-	return not other and (here or next(away) == nil)
+	return if one then only or "" else nil
 end
 
 local function onScreen(stdout: string): number?
 	local decoded, state = pcall(tern.json.decode, stdout)
 	if not decoded or type(state) ~= "table" or type(state.sessions) ~= "table" then
 		return nil
-	elseif not followable(if type(state.clients) == "table" then state.clients else {}) then
+	end
+	local key = windowToFollow(if type(state.clients) == "table" then state.clients else {})
+	if not key then
+		return nil
+	elseif key ~= window then
+		-- This answer was about another window.
+		window, lookAgain = key, true
 		return nil
 	end
 	for _, session in ipairs(state.sessions) do
@@ -106,11 +119,14 @@ local function onScreen(stdout: string): number?
 	return nil
 end
 
--- Window `client` says whether the pane it shows is one of this host.
-function chat.attend(client: number?, here: boolean)
-	if client then
-		elsewhere[client] = if here then nil else true
+-- Window `client` says whether the pane it shows is one of this host. Returns
+-- whether that is news.
+function chat.attend(client: number?, here: boolean): boolean
+	if not client or (elsewhere[client] == nil) == here then
+		return false
 	end
+	elsewhere[client] = if here then nil else true
+	return true
 end
 
 -- Asks Tern which pane is on screen, then reads its note. Asking takes a tenth of
@@ -125,9 +141,14 @@ function chat.look(changed: (login: Login?) -> ())
 		return
 	end
 	looking = true
-	local started = pcall(tern.process.run, { "sh", "shown.sh", folder() :: string }, { timeout_ms = 5000 }, function(exit)
+	local started = pcall(tern.process.run, { "sh", "shown.sh", folder() :: string, window }, { timeout_ms = 5000 }, function(exit)
 		looking = false
-		pane = if exit.status == 0 then onScreen(exit.stdout) else nil
+		if exit.status == 0 then
+			pane = onScreen(exit.stdout)
+		else
+			-- Its window may be gone.
+			pane, window = nil, ""
+		end
 		chat.reread(changed)
 		if lookAgain then
 			lookAgain = false

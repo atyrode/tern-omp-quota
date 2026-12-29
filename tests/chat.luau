@@ -24,9 +24,9 @@ local function news()
 	return text
 end
 -- Tern's answer: `pane` is on screen, 8 is focused in a tab that is not.
-local function screen(pane, exit, clients)
+local function screen(pane, exit, clients, key)
 	local call = table.remove(calls, 1)
-	same(table.concat(call.argv, " "), "sh shown.sh " .. NOTES, "command")
+	same(table.concat(call.argv, " "), `sh shown.sh {NOTES} {key or ""}`, "command")
 	call.done(exit or { status = 0, stderr = "", timed_out = false, stdout = json({ clients = clients, sessions = {
 		{ shown = false, tabs = { { shown = true, blocks = { { id = 8, focused = true } } } } },
 		{ shown = true, tabs = {
@@ -87,16 +87,29 @@ local function seen(clients)
 	return news()
 end
 local first, script = { conn = 1, kind = "remote", window = "" }, { conn = 9, kind = "cli", window = "2" }
+local second = { conn = 2, kind = "window", window = "2" }
 same(seen({ first, script }), "anthropic/8", "one window, and a script that is none")
-same(seen({ first, { conn = 2, kind = "window", window = "2" } }), "none", "a second window")
+same(seen({ first, second }), "none", "a second window")
 same(seen({ first }), "anthropic/8", "which closed again")
-chat.attend(1, false)
+same(seen({ first, { conn = 5, kind = "window", window = "quick" } }), "", "the quick terminal has no bar")
+same(chat.attend(1, true), false, "no news")
+same(chat.attend(1, false), true, "news")
+same(chat.attend(1, false), false, "told again")
 same(seen({ first }), "none", "the window shows another host")
-same(seen({ first, { conn = 3, kind = "remote", window = "" } }), "anthropic/8", "another window still looks here")
+same(seen({ first, { conn = 3, kind = "remote", window = "" } }), "", "it would show the other window's chat")
 chat.attend(1, true)
-same(seen({ first }), "", "it came back")
+same(seen({ first }), "anthropic/8", "it came back")
 chat.attend(1, false)
 same(seen({ { conn = 4, kind = "remote", window = "" } }), "", "a new connection starts afresh")
+
+-- The only window left need not be the first one.
+same(seen({ second }), "none", "the answer was about the first window")
+screen(8, nil, { second }, "2")
+same(news(), "anthropic/8", "asked about the right one")
+chat.look(changed)
+screen(nil, { status = 1, stdout = "", stderr = "", timed_out = false }, nil, "2")
+same(news(), "none", "that window closed")
+same(seen({ first }), "anthropic/8", "back to the first")
 
 -- The command cannot even start.
 local run = tern.process.run

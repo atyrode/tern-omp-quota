@@ -1,0 +1,9 @@
+# The bar follows the chat on screen: its account, with a 5h limit.
+# chat: anthropic/15
+size 900 240
+ready
+plugins load @PACKAGE@
+widgets set spacer omp-quota/usage spacer
+wait 3000
+expect-node ".wg[data-widget='omp-quota/usage'][data-tone='calm']"
+shot chat

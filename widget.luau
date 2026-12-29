@@ -61,6 +61,8 @@ local telling = false
 -- Why a switch did not work, for a moment.
 local notice: { text: string, at: number }? = nil
 local refreshNow: () -> () = function() end
+-- The login the chat on screen uses, if any.
+local followed: { provider: string, credentialId: number }? = nil
 
 local view: WidgetView = { text = "Reading quota…", tone = "muted" }
 local targets: { [string]: { [string]: Action } } = {}
@@ -637,25 +639,54 @@ end
 
 ---- bar --------------------------------------------------------------------
 
-local function barView(accounts: { Account }, now: number, card: { WidgetCardRow }): WidgetView
-	if not rows then
-		return { text = if failure then "No quota reading" else "Reading quota…", tone = "muted", card = card }
-	elseif #accounts == 0 then
-		return { text = "No account signed in", tone = "muted", card = card }
-	end
-	local parts: { string } = {}
-	for _, group in GROUPS do
-		local members = count(accounts, group.state)
-		if members > 0 and (group.state == "available" or group.state == "low" or #parts == 0) then
-			table.insert(parts, `{members} {group.short}`)
-		end
+local BAR_ICONS: { [string]: string } = {
+	anthropic = "provider-anthropic",
+	["openai-codex"] = "provider-openai",
+	["google-ai-ultra"] = "provider-google",
+}
+
+-- The account the chat on screen uses: how full its main limit is, and its 5h
+-- limit. The fill only takes a color for the limit it draws.
+local function chatView(account: Account, now: number, card: { WidgetCardRow }): WidgetView
+	local main, short = account.main, account.short
+	local text = account.name .. " " .. (if main and main.used then model.percent(main.used) else "—")
+	if short and short.used then
+		text ..= ` · {short.name} {model.percent(short.used)}`
 	end
 	if failure then
-		table.insert(parts, `{age(now, accounts)} old`)
+		text ..= ` · {age(now, { account })} old`
+	end
+	local tone = if account.state == "low" then "low" elseif account.state == "spent" then "empty" else "calm"
+	if tone ~= "calm" and account.binding ~= main then
+		tone ..= "-short"
 	end
 	return {
-		text = table.concat(parts, " · "),
-		tone = if count(accounts, "available") > 0 then "calm" elseif count(accounts, "low") > 0 then "low" else "empty",
+		text = clip(text),
+		icon = BAR_ICONS[account.provider],
+		value = main and main.used,
+		tone = if main and main.used then tone else "idle",
+		card = card,
+	}
+end
+
+-- Without a chat on screen, only the icon, which takes a color when no account
+-- has quota to spare. It is named here too: a window that still runs an older
+-- version of this plugin offers none.
+local function barView(accounts: { Account }, now: number, card: { WidgetCardRow }): WidgetView
+	if not rows then
+		return { text = if failure then "No quota reading" else "", icon = "gauge", tone = "idle", card = card }
+	elseif #accounts == 0 then
+		return { text = "No account signed in", icon = "gauge", tone = "idle", card = card }
+	end
+	for _, account in accounts do
+		if followed and account.provider == followed.provider and table.find(account.logins, followed.credentialId) then
+			return chatView(account, now, card)
+		end
+	end
+	return {
+		text = "",
+		icon = "gauge",
+		tone = if count(accounts, "available") > 0 then "idle" elseif count(accounts, "low") > 0 then "idle-low" else "idle-empty",
 		card = card,
 	}
 end
@@ -851,13 +882,19 @@ function widget.register(refresh: () -> ())
 	tern.on("widget_action", onAction)
 	tern.chrome.widget(WIDGET_ID, {
 		name = "OMP Quota",
-		description = "How much of each OMP account's quota is used",
+		description = "The quota of the account the OMP chat on screen uses, and of every other one",
 		icon = "gauge",
-		styles = { "text" },
+		styles = { "bar", "text" },
 		render = function()
 			return view
 		end,
 	})
+end
+
+-- The login the chat on screen uses, if any.
+function widget.follow(login: { provider: string, credentialId: number }?)
+	followed = login
+	widget.rebuild()
 end
 
 -- A failed reading (`reported` nil) keeps the last good one and says how old it is.

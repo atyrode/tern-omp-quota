@@ -13,9 +13,14 @@ local agyInstalled = false
 -- OMP's account rules; nil when it cannot tell them.
 local policies = {}
 local later = {}
+local env, files = {}, {}
 local tern = {
-	getenv = function() return nil end,
-	fs = { exists = function() return false end },
+	getenv = function(name) return env[name] end,
+	fs = {
+		exists = function(path) return files[path] ~= nil end,
+		read = function(path) return files[path] or error("gone") end,
+		list = function(path) return files[path] end,
+	},
 	log = { warn = function() end },
 	now = function() return clock end,
 	on = function(name, handler) handlers[name] = handler end,
@@ -67,12 +72,45 @@ module() {
 	echo "end)()"
 	echo "local $1 = modules['./$1']"
 }
-for name in quota widget; do
+for name in quota widget chat; do
 	{
 		cat "$work/host"
 		module quota
-		[ $name = quota ] || { module model; module widget; }
+		[ $name != widget ] || { module model; module widget; }
+		[ $name != chat ] || module chat
 		cat "$root/tests/$name.luau"
 	} > "$work/$name.luau"
 	luau "$work/$name.luau"
 done
+
+{
+	cat "$work/host"
+	module window
+	cat "$root/tests/window.luau"
+} > "$work/window.luau"
+luau "$work/window.luau"
+
+# shown.sh where the login shell has no tern: it stands beside the program that
+# runs the script. The note of a chat that was killed goes, the others stay.
+mkdir "$work/bin" "$work/app" "$work/notes"
+for tool in sh sed dirname readlink ps rm; do
+	ln -s "$(command -v $tool)" "$work/bin/$tool"
+done
+cp "$(readlink -f "$(command -v sh)")" "$work/app/daemon"
+printf '#!/bin/sh\necho "asked $*"\n' > "$work/app/tern"
+chmod +x "$work/app/tern"
+gone=$(sh -c 'echo $$')
+echo '{"provider":"anthropic","credentialId":1,"pid":'"$gone"'}' > "$work/notes/1.json"
+cp "$work/app/daemon" "$work/app/omp"
+"$work/app/omp" -c 'while :; do sleep 1; done' &
+running=$!
+trap 'kill $running; rm -rf "$work"' EXIT
+echo '{"provider":"anthropic","credentialId":2,"pid":'"$running"'}' > "$work/notes/2.json"
+# The number of a chat that is gone, now of another program.
+echo '{"provider":"anthropic","credentialId":4,"pid":'$$'}' > "$work/notes/4.json"
+echo '{"provider":"anthropic","credentialId":3}' > "$work/notes/3.json"
+asked=$(PATH=$work/bin "$work/app/daemon" -c 'sh "$1" "$2" 2; exit $?' daemon "$root/shown.sh" "$work/notes")
+[ "$asked" = "asked inspect --json --window 2" ] || { echo "shown.sh: got '$asked'"; exit 1; }
+left=$(cd "$work/notes" && echo *)
+[ "$left" = "2.json 3.json" ] || { echo "shown.sh: left '$left'"; exit 1; }
+echo "shown: ok"

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stand-in for the `tern inspect` a plugin asks: pane 7 is on screen, 8 is not.
+# Only the plugin finds it, through the login shell; renders use the real tern.
+echo '{"sessions":[{"shown":false,"tabs":[{"shown":true,"blocks":[{"id":8,"focused":true}]}]},
+	{"shown":true,"tabs":[{"shown":true,"blocks":[{"id":6,"focused":false},{"id":7,"focused":true}]}]}]}'

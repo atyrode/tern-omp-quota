@@ -35,7 +35,8 @@ account, from the emptiest to the fullest.
 With more accounts than fit, the last ones are counted instead of listed. If a
 reading fails, the card keeps the last good one and says how old it is and why.
 When only Antigravity's fails, its line keeps its last one for 15 minutes and
-then says that there is no reading; open it to read why.
+then says that there is no reading. When `agy` is signed out, it says so at
+once. Open the line to read why.
 
 ## Pausing an account
 
@@ -91,8 +92,9 @@ Open the command palette, choose **Edit widgets…** and add **OMP Quota**. Add
 When the window runs on another computer than the host, install the plugin on
 both: the host reads the quotas, and the window tells it when you switch panes.
 
-Antigravity's line needs its CLI, `agy`, signed in on the same host. Without it
-the rest works the same. Reading its usage spends no quota.
+Antigravity's line needs its CLI, `agy`, signed in on the same host. Without
+`agy` the rest works the same. Reading its usage spends no quota. On a host that
+has a session bus but no keyring, a login made without the bus counts too.
 
 The host reads usage when the plugin loads and about every two minutes after.
 

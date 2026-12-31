@@ -517,10 +517,16 @@ end
 type Exit = { status: number, stdout: string, stderr: string, timed_out: boolean }
 
 -- Runs `program` with `args`; `done` always comes later, never from this call.
--- No exit means that it could not be started.
-local function run(program: string, args: { string }, timeoutMs: number, done: (exit: Exit?) -> ())
+-- No exit means that it could not be started. `env` is added to the host's own.
+local function run(
+	program: string,
+	args: { string },
+	timeoutMs: number,
+	done: (exit: Exit?) -> (),
+	env: { [string]: string }?
+)
 	local argv = { program, table.unpack(args) }
-	local options = { timeout_ms = timeoutMs }
+	local options = { timeout_ms = timeoutMs, env = env }
 
 	-- Spawning raises synchronously.
 	if pcall(tern.process.run, argv, options, done) then
@@ -603,10 +609,19 @@ local function parseAntigravity(stdout: string, now: number): { Row }?
 	return if #rows > 0 then rows else nil
 end
 
+-- With a session bus agy keeps its login in the keyring, without one in a file of
+-- its own. A host that has the bus but no keyring may be signed in only there.
+local NO_SESSION_BUS = { DBUS_SESSION_BUS_ADDRESS = "", XDG_RUNTIME_DIR = "/nonexistent" }
+
+local function signedOut(exit: Exit): boolean
+	return exit.status ~= 0 and string.find(string.lower(exit.stderr .. exit.stdout), "sign in", 1, true) ~= nil
+end
+
 local function readAntigravity(done: (rows: { Row }) -> ())
 	-- Each call would leave a log file of its own in agy's folder. The option goes
 	-- first: agy 1.6.4 no longer takes it after "usage".
-	run("agy", { "--log-file", "/dev/null", "usage", "--json" }, 20000, function(exit)
+	local args = { "--log-file", "/dev/null", "usage", "--json" }
+	local function finish(exit: Exit?)
 		if not exit then
 			done({})
 			return
@@ -615,15 +630,21 @@ local function readAntigravity(done: (rows: { Row }) -> ())
 		local rows = if exit.status == 0 and not exit.timed_out then parseAntigravity(exit.stdout, now) else nil
 		if rows then
 			antigravityRows, antigravityAt = rows, now
-		elseif string.find(string.lower(exit.stderr .. exit.stdout), "sign in", 1, true) then
-			antigravityRows, antigravityAt = {}, 0
-		elseif now - antigravityAt > ANTIGRAVITY_KEPT_MS then
+		elseif signedOut(exit) or now - antigravityAt > ANTIGRAVITY_KEPT_MS then
+			local why = if signedOut(exit) then "agy is signed out on this host" else failure("agy", exit)
 			local row = antigravityRow(now)
 			row.status = "unknown"
-			row.detail = "Gemini models · " .. (failure("agy", exit) or "agy gave no quota")
-			antigravityRows = { row }
+			row.detail = "Gemini models · " .. (why or "agy gave no quota")
+			antigravityRows, antigravityAt = { row }, 0
 		end
 		done(antigravityRows)
+	end
+	run("agy", args, 20000, function(exit)
+		if exit and signedOut(exit) then
+			run("agy", args, 20000, finish, NO_SESSION_BUS)
+		else
+			finish(exit)
+		end
 	end)
 end
 

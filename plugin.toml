@@ -1,7 +1,7 @@
 schema = 1
 id = "omp-quota"
 name = "OMP Quota"
-version = "1.7.1"
+version = "1.7.2"
 description = "How much of each account's quota is used, at a glance."
 host = "host.luau"
 window = "window.luau"

@@ -53,14 +53,14 @@ local tern = {
 		end,
 		array = function(value) return value end,
 	},
-	process = { run = function(argv, _, done)
+	process = { run = function(argv, options, done)
 		if argv[1] == "agy" and not agyInstalled then error("no such program") end
 		if argv[2] == "config" and argv[3] == "get" then
 			table.insert(payloads, { value = policies })
 			done({ status = 0, stdout = "payload " .. #payloads, stderr = "", timed_out = false })
 			return
 		end
-		table.insert(calls, { argv = argv, done = done })
+		table.insert(calls, { argv = argv, done = done, env = options and options.env })
 	end },
 }
 local modules = {}

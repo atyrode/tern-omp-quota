@@ -195,6 +195,15 @@ same(allowance(-62135596800000).spanMs, nil, "no date at all")
 
 -- Antigravity: a second program beside OMP, which never holds OMP's reading back.
 agyInstalled = true
+local function antigravity(rows)
+	local found = {}
+	for _, line in rows do
+		if line.provider == "antigravity" then
+			table.insert(found, line)
+		end
+	end
+	return found
+end
 local function beside(exit)
 	local got, times = nil, 0
 	quota.fetch(function(all)
@@ -205,13 +214,20 @@ local function beside(exit)
 	same(answer(exit), "agy --log-file /dev/null usage --json", "Antigravity's command")
 	same(times, 1, "one reading for both")
 	same(got[1].provider, "anthropic", "OMP's accounts are there whatever Antigravity said")
-	local found = {}
-	for _, line in got do
-		if line.provider == "antigravity" then
-			table.insert(found, line)
-		end
-	end
-	return found
+	return antigravity(got)
+end
+-- Signed out as the host is: agy may still be signed in without the session bus.
+local SIGNED_OUT = { status = 1, stderr = "Error: Please sign in to view account usage." }
+local function signedOutThen(second)
+	local got
+	quota.fetch(function(all) got = all end)
+	answer(json({ reports = { report("a", "org-1") } }))
+	same(calls[1].env, nil, "asks as the host is first")
+	answer(SIGNED_OUT)
+	same(got, nil, "waits for the second try")
+	same(calls[1].env.DBUS_SESSION_BUS_ADDRESS .. calls[1].env.XDG_RUNTIME_DIR, "/nonexistent", "then without the bus")
+	same(answer(second), "agy --log-file /dev/null usage --json", "the same question")
+	return antigravity(got)
 end
 local function bucket(id, window, left, reset)
 	return { id = id, window = window, remaining_fraction = left, reset_time = reset }
@@ -226,7 +242,11 @@ local found = beside({ status = 1, stderr = "network is unreachable" })
 same(#found .. " " .. found[1].status .. found[1].label, "1 unknown", "never read: says that there is no reading")
 same(found[1].detail, "Gemini models · agy failed (exit 1)", "and why")
 same(beside({ stdout = "not json" })[1].detail, "Gemini models · agy gave no quota", "an answer without the quota")
-same(#beside({ status = 1, stderr = "Error: Please sign in to view account usage." }), 0, "signed out: no line")
+found = signedOutThen(usage(bucket("gemini-weekly", "weekly", 0.08, "2027-01-02T21:51:20Z")))
+same(#found .. " " .. math.round(found[1].used * 100), "1 92", "signed in without the bus only: that reading counts")
+found = signedOutThen(SIGNED_OUT)
+same(#found .. " " .. found[1].status, "1 unknown", "signed out both ways: the line stays, without the old reading")
+same(found[1].detail, "Gemini models · agy is signed out on this host", "and says why")
 found = beside(usage(bucket("gemini-weekly", "weekly", 0.85, "2027-01-02T21:51:20Z"), bucket("gemini-5h", "5h", 0.39, "2026-12-29T02:57:25Z")))
 same(#found, 2, "only the Gemini limits")
 same(math.round(found[1].used * 100) .. " " .. math.round(found[2].used * 100), "15 61", "what is left, turned into what is used")
